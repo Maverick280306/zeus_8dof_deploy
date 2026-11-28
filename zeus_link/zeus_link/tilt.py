@@ -32,7 +32,10 @@ import numpy as np
 
 STILL_GYRO_DEG_S = 3.0      # a robot turning faster than this is not still
 STILL_ACCEL_STD = 0.15      # m/s^2: more spread than this is a hand pushing it
-MIN_SAMPLES = 500           # 0.5 s of the board's 1 kHz
+# Through ROS the Pi sees far fewer than the board's 1000 a second: the first
+# real run (2026-11-28) got 351 in 3 s and was refused at 500. A still robot
+# averaged over 150 readings is already good to a few hundredths of a degree.
+MIN_SAMPLES = 150
 
 
 def accel_tilt(accel: Sequence[float]) -> Tuple[float, float]:
