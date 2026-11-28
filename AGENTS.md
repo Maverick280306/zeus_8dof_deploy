@@ -162,6 +162,7 @@ python3 -m serial.tools.miniterm /dev/serial/by-id/usb-STMicroelectronics_STLINK
 ros2 run zeus_link link_check                 # a live one-line-per-second view
 ros2 run zeus_link link_validate --seconds 60 # measures, and says which side is wrong
 ros2 run zeus_link latency_report ~/zeus_logs/zeus_<run>.flt   # after a walk
+ros2 run zeus_bringup zeus imu-level           # torso held at 0 on a level: IMU zero error + ankle zero
 ```
 
 `link_validate` separates three things `link_check` conflates: the **board's**
@@ -174,6 +175,14 @@ state the policy used to the board's drive target carrying the result, in board
 ticks, stage by stage. It needs the policy node's `policy_timing_*.csv`
 (written next to the recording while walking) for the exact figure; without it,
 a lower bound. Training allowed 0-20 ms of extra delay; exit 0 only inside that.
+
+`zeus imu-level` is how the IMU's zero is set: a level on the torso reading 0 is
+the reference (by eye it went 5 deg wrong twice), the robot must be still, and
+the ankles are zeroed in the same breath. It writes ~/zeus_runs/imu_level_*.json;
+under 0.5 deg nothing changes, otherwise stm32_zeuss `tools/imu_level.py` turns
+the board's table by it, then build and flash. Imu_accel in the state packet is
+ALREADY in the robot frame - never treat it as chip axes. The GUI's estimator
+panel shows the IMU, estimator and leg tilts side by side (zeus_link/tilt.py).
 
 ---
 

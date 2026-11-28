@@ -66,6 +66,8 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from zeus_msgs.msg import NexusState
 
+from .tilt import accel_tilt, legs_tilt, quat_tilt
+
 from .nexus_proto import (FUSION_OK, HEALTH_NAMES, JOINT_NAMES, SAFETY_ARMED, SAFETY_NAMES,
                           SPRING_NAMES, STREAM_ANKLES_ZEROED, STREAM_ARM_BLOCKED, STREAM_HOLD,
                           STREAM_RAMP, STREAM_RETURN)
@@ -84,6 +86,11 @@ GRAVITY = 9.81
 
 def _deg(v: float) -> Optional[float]:
     return round(math.degrees(v), 2) if math.isfinite(v) else None
+
+
+def _pr(pair):
+    """(pitch, roll) rounded for the page, or None where it is not a number."""
+    return [round(v, 1) if math.isfinite(v) else None for v in pair]
 
 
 def _tilt_deg(q) -> Optional[float]:
@@ -334,6 +341,10 @@ class GuiNode(Node):
             tilt=_tilt_deg(s.quat),
             foot_z=[round(float(v), 3) if math.isfinite(v) else None for v in s.foot_z],
             contacts=[bool(c > 0.5) for c in s.contact], accel=round(acc, 2),
+            # Three independent tilts side by side (zeus_link/tilt.py): the
+            # accelerometer alone, the board's filter, and the legs.
+            imu_tilt=_pr(accel_tilt(s.imu_accel)), est_tilt=_pr(quat_tilt(s.quat)),
+            legs_tilt={k: _pr(v) for k, v in legs_tilt(s.joint_pos, s.spring_angle).items()},
             gyro=round(max(abs(float(v)) for v in s.imu_gyro), 3))
         if run is not None:
             out["run"] = dict(duration_s=round(now - run["t0"], 1))
@@ -561,6 +572,12 @@ const H = {"X-Zeus-Key": key};
 const $ = id => document.getElementById(id);
 let S = null, armedHere = false;
 const f = (v, d=2) => v === null || v === undefined ? "—" : Number(v).toFixed(d);
+// "+1.2° / -0.4°": a (pitch, roll) pair, pitch positive nose down
+const pr = p => p ? `${p[0]===null?"—":(p[0]>=0?"+":"")+f(p[0],1)}° / ${p[1]===null?"—":(p[1]>=0?"+":"")+f(p[1],1)}°` : "—";
+// The accelerometer and the board's filter should agree within a couple of
+// degrees once the robot is still; more than that is worth a look.
+const tiltOff = E => E.imu_tilt && E.est_tilt && E.imu_tilt[0]!==null && E.est_tilt[0]!==null &&
+  Math.max(Math.abs(E.imu_tilt[0]-E.est_tilt[0]), Math.abs(E.imu_tilt[1]-E.est_tilt[1])) > 2;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 async function act(path, confirmText){
@@ -628,6 +645,8 @@ function render(){
     <div class="${E.ok ? "" : "meh"}">estimator ${["INVALID","CONVERGING","OK"][E.fused_valid] || E.fused_valid}</div>
     <div>height ${f(E.pelvis_z,3)} m · tilt ${f(E.tilt,1)}°</div>
     <div>velocity lat/fwd/up ${(E.vel||[]).map(v=>f(v,3)).join(" / ")} m/s</div>
+    <div class="${tiltOff(E)?"meh":""}">tilt pitch/roll: IMU ${pr(E.imu_tilt)} · estimator ${pr(E.est_tilt)}</div>
+    <div class="dim">legs, if that sole is flat: left ${pr((E.legs_tilt||{}).left)} · right ${pr((E.legs_tilt||{}).right)}</div>
     <div>feet: left ${E.contacts&&E.contacts[0]?"DOWN":"up"}, right ${E.contacts&&E.contacts[1]?"DOWN":"up"} ·
          foot z R/L ${(E.foot_z||[]).map(v=>f(v,3)).join(" / ")} m</div>
     <div class="dim">IMU |a| ${f(E.accel,2)} m/s² · |gyro| ${f(E.gyro,3)} rad/s</div>` : "";

@@ -7,6 +7,8 @@ The robot, from one command.
     zeus gains show            the gains in the file, and what the board took
     zeus gains push            send the file's gains to the board
     zeus gains set left_knee_pitch --vel 1.0 --vel-int 5.0
+    zeus imu-level             with a level on the torso reading 0: measure the IMU's
+                               zero error and zero the ankles at the same moment
     zeus record NAME           record a run while it walks
     zeus tune NAME             what that run says about the gains
     zeus tune --compare        every recorded run, side by side
@@ -314,6 +316,83 @@ def cmd_zero_ankles(args) -> int:
     return 0 if resp.success else 1
 
 
+def cmd_imu_level(args) -> int:
+    """
+    The IMU's zero, measured against an outside reference.
+
+    2026-11-28: the IMU was levelled twice by eye and both times the robot was
+    not really upright - the error went into the zero, and the ankle zero
+    taken at a different moment disagreed with it by 5 deg. So: a level on the
+    torso reading 0 is the reference, the robot must be still, and the ankles
+    are zeroed in the same breath so the two zeros cannot disagree.
+
+    The correction itself goes into the board's table (stm32_zeuss
+    tools/imu_level.py reads the file this writes), so the board's own
+    estimator uses it too. Under 0.5 deg it is not worth a flash.
+    """
+    import json
+    import numpy as np
+    from std_srvs.srv import Trigger
+    from zeus_link.nexus_proto import SAFETY_ARMED
+    from zeus_link.tilt import level_measurement, legs_tilt
+
+    if not args.yes:
+        print("Put a level (a phone app is fine) on a flat face of the torso, front or back,\n"
+              "and hold the robot so it reads 0 forward/back and 0 side to side. Both feet\n"
+              "flat, nobody pushing. Then answer y - and keep holding for 3 seconds.")
+        try:
+            if input("Is the level reading 0, and the robot still? [y/N] ").strip().lower() not in ("y", "yes"):
+                print("nothing measured")
+                return 1
+        except EOFError:
+            print("nothing measured (no answer)")
+            return 1
+
+    ros = Ros("zeus_imu_level")
+    states = ros.collect_states(args.seconds, quiet=True, deep=True)
+    if not states:
+        ros.close()
+        die("no /zeus/state - is the stack running?")
+    if states[-1].safety_state == SAFETY_ARMED:
+        ros.close()
+        die("the robot is armed - STOP first; this is for a robot held still")
+
+    m = level_measurement([s.imu_accel for s in states], [s.imu_gyro for s in states])
+    if not m["still"]:
+        ros.close()
+        die("not measured: " + "; ".join(m["why_not"]))
+
+    zeroed = None
+    if not args.no_ankles:
+        resp = ros.call(Trigger, "/zeus/zero_ankles", Trigger.Request())
+        zeroed = resp.message if resp.success else f"FAILED: {resp.message}"
+    ros.close()
+
+    joints = np.mean([list(s.joint_pos) for s in states], axis=0)
+    springs = np.mean([list(s.spring_angle) for s in states], axis=0)
+    legs = legs_tilt(joints, springs)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    RUNS.mkdir(parents=True, exist_ok=True)
+    out = RUNS / f"imu_level_{stamp}.json"
+    out.write_text(json.dumps(dict(
+        time=stamp, reference="level on the torso at 0", **m,
+        joints_rad=joints.tolist(), springs_rad=springs.tolist(),
+        legs_tilt_deg=legs, ankles_zeroed=zeroed), indent=1))
+
+    print(f"With the torso level, the IMU reads pitch {m['pitch_deg']:+.2f}, roll {m['roll_deg']:+.2f} deg"
+          f"  ({m['samples']} samples, |g| {m['magnitude']:.3f})")
+    if zeroed is not None:
+        print(f"ankles: {zeroed}")
+    print(f"saved {out}")
+    if max(abs(m["pitch_deg"]), abs(m["roll_deg"])) < 0.5:
+        print("Under 0.5 deg: the IMU's zero is right. Nothing to change.")
+    else:
+        print("The IMU's zero is off by that much. To correct the board's table:\n"
+              f"    copy {out.name} to the laptop, then in stm32_zeuss:\n"
+              f"    python3 tools/imu_level.py {out.name}    (then build and flash)")
+    return 0
+
+
 def cmd_gui(args) -> int:
     """Print the GUI's address, key included."""
     from zeus_link.gui_key import gui_url
@@ -525,6 +604,12 @@ def main(argv=None) -> int:
                        help="set both ankles' position to zero - feet flat, robot disarmed")
     z.add_argument("--yes", action="store_true", help="skip the feet-flat question")
     z.set_defaults(func=cmd_zero_ankles)
+
+    lv = sub.add_parser("imu-level", help="with a level on the torso at 0: measure the IMU's zero error")
+    lv.add_argument("--seconds", type=float, default=3.0)
+    lv.add_argument("--yes", action="store_true", help="skip the question")
+    lv.add_argument("--no-ankles", action="store_true", help="do not zero the ankles too")
+    lv.set_defaults(func=cmd_imu_level)
 
     g = sub.add_parser("gains", help="show, push or change the drive gains")
     g.add_argument("action", choices=["show", "push", "set"])
