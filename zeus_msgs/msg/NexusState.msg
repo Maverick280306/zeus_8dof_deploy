@@ -85,6 +85,8 @@ float32[4] spring_angle         # rad, SPRING DEFLECTION, not a joint angle:
 float32[8] ref_angle           # rad, output side: stored gait at `phase`
 float32[2] contact              # 0.0 / 1.0, debounced, CONTACT_* order
 float32[2] foot_z               # m, world. [0] right, [1] left. NaN if invalid
+                                # The world's ground drifts step by step (height is
+                                # unobservable): only foot_z - min(foot_z) is exact.
 float32 phase                   # 0..1 stride clock
 # ==== end policy block ========================================================
 

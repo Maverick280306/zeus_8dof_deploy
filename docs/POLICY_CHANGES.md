@@ -17,8 +17,8 @@ To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
 | | status |
 |---|---|
 | Network, weights, `policy.npz`, `golden.npz`, `manifest.json` | **unchanged** |
-| `sim_check/` (closed-loop check and its results) | **unchanged** |
-| Observation construction (`ObsAdapter`: frame, history, normalisation) | **unchanged** |
+| `sim_check/` (closed-loop check and its results) | `closed_loop_check.py` **unchanged**; `estimator_loop.py` **added** (2026-11-29) |
+| Observation construction (`ObsAdapter`: frame, history, normalisation) | **changed** 2026-11-29: `foot_z` measured from the lower foot; nothing else |
 | Action path (`ResidualFilter`, 50 Hz decimation, scaling, residual clip) | **unchanged** |
 | Fall detection (`Guards.fallen`: tilt and height thresholds) | **unchanged** |
 | Default bundle | **changed**: it pointed at the 10-joint Mukesh policy |
@@ -37,7 +37,7 @@ To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
 
 Nothing else in this file changed.
 
-### `obs_adapter.py`: only the `Guards` class
+### `obs_adapter.py`: the `Guards` class, and `foot_z` in the frame
 
 - **`engage_blockers()` split in two.** `arm_blockers()` is everything except
   where the robot stands. `release_blockers()` is the start-phase window plus
@@ -78,6 +78,20 @@ Nothing else in this file changed.
 
 Thresholds otherwise unchanged: `POSE_TOL_RAD` (5°), `START_WINDOW`, the tilt and
 height limits.
+
+- **`foot_z` is measured from the lower foot** (2026-11-29, `frame()`): the
+  network gets `foot_z - min(foot_z)`, so the lower foot reads 0. Training's
+  `foot_z` is each sole's height above the floor; the board's is its height in
+  the estimator's world, whose ground drifts with every step, because absolute
+  height is unobservable. In the training simulator, the firmware estimator's
+  stance foot read 7 cm under the floor after 6 s, and the policy fell within
+  2.3 s even with perfect contact sensing. `pelvis_z` was already measured from
+  the lower foot here (`pelvis_z - min(foot_z)`), so the drift now cancels out
+  of both. What is left is leg kinematics and the filter's tilt, good to
+  millimetres. Cost against training: when the foot rocks onto its heel or toe,
+  the lower sole centre sits a few mm up and now reads 0.
+  `test_a_drifted_ground_reads_as_the_same_robot`. Works with the old firmware
+  too; no flash needed.
 
 ### `rl_policy_node.py`
 
@@ -140,6 +154,13 @@ zeroes the ankles when it starts, and on demand.
   `fake_board`.
 - `setup.py`, `package.xml`, `README.md`: back to protocol v9 defaults and the
   8-joint bundle (`b7679de`); `std_srvs` dependency (`c843fe9`).
+- `sim_check/estimator_loop.py` (2026-11-29): the policy in its own training
+  simulator, acting on the **firmware estimator's** output (built from a
+  `stm32_zeuss` checkout) rather than the simulator's truth, with training's
+  domain randomisation on. This is how the two estimator faults below were
+  found and measured. Over 8 starts: truth 8/8 walked 10 s; estimator with
+  centre switch 0/8 (mean 2.7 s) before, 4/8 (mean 7.5 s) after; truth with
+  only the policy's contact input from a centre switch 3/8 (mean 7.0 s).
 
 ---
 
@@ -170,6 +191,7 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | 18 | **Right ankle drive direction reversed** (2026-11-26, `11cc821`): `g_joint_dir` −1, was +1. Measured on its load-side encoder, never re-measured after the drive moved to its motor encoder on 2026-11-22 | **every walk from 2026-11-22 to 2026-11-26 drove the right ankle as the mirror of the policy's command**: toes up when it asked for down, with the reading mirrored to match, so the observation looked like perfect tracking. Found by rocking the robot on flat feet with the ankles backdriven: the ankles read opposite signs; after the fix both read together (−13.7 / −15.1° tipped forward) | `robot_config.c` `g_joint_dir` |
 | 19 | **TEMPORARY IMU offset, 9.1°** — superseded by row 20 (2026-11-27, `stm32_zeuss` after `11cc821`): the IMU board is loose on its mount (roll moved 0.3 → 7.45° in minutes with the legs still). Row 17's table turned so the builder's upright reads vertical | the policy's tilt observation is only right while the board stays where it was; it can shift with handling or impacts. **Fix the mount and re-measure (two positions) before trusting any run** | `robot_config.c` `g_imu_mount_R` |
 | 20 | **IMU re-mounted rigidly and measured** (2026-11-28, `stm32_zeuss` after `0737ed9`): chip X right, Y forward, Z up, from two held positions (straight; tipped forward on flat feet) with the flashed table undone | straight reads 0.0/0.0°, a 15.9° forward tilt reads +15.9° pitch and 0.0° roll; the legs agree within 1.3°. **The previous table would have read a forward lean as backward** for this mount. The release tilt limit (row in the soft-start section, temporarily 15°) can go back to 3° once a walk confirms the mount holds | `robot_config.c` `g_imu_mount_R`, `g_imu_mount_q` |
+| 21 | **IMU glitch filter: gyro only, and nothing thrown away** (2026-11-29, `stm32_zeuss` `fusion.c`). It used to hold any sample stepping more than 0.4 rad/s or 3 m/s² from the last one believed, and propagate the old sample in its place; tuned on a robot standing still. Now only a gyro sample that leaps more than 0.4 rad/s **and** comes straight back on the next sample is a glitch, smoothed to the midpoint of its neighbours. Every sample is integrated, a leap 2.5 ms late. At most one prediction per tick (the loop budget). Also: gravity added to the gyro-bias coupling terms in `inekf.c` (small) | **`vel_hdg` was wrong while walking.** Every foot strike steps the accelerometer by more than 3 m/s². The old filter dropped 61% of a test foot strike, and in simulation the policy's velocity was off by 0.13 m/s median; it is now 0.02. On the recorded runs, real gyro glitches are still caught, about 1 sample in 11,000 standing. Policy on the estimator, centre switches, 8 randomised starts: mean survival 2.7 → 7.5 s (truth: 10 s) | `fusion.c` `IMU_GYRO_STEP`, `imu_take_one`; `inekf.c` |
 
 ---
 
@@ -186,3 +208,4 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | `aa48140` | 2026-11-23 | BACK TO STANDING goes to zero (log text) |
 | `1fbeb43` | 2026-11-23 | ankle-zero pre-check removed |
 | `15d3b07` | 2026-11-23 | start window accepts the board's float32 0.95 |
+| (this entry's commit) | 2026-11-29 | `foot_z` from the lower foot; `sim_check/estimator_loop.py` |

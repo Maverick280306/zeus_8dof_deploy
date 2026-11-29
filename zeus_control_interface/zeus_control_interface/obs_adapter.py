@@ -18,6 +18,15 @@ MuJoCo.
      yaw at engage is removed here, so the same robot gives the same observation
      whichever way it was facing when it powered up.
 
+  3. THE FLOOR (2026-11-29). Training's foot_z is each sole's height above the
+     floor; the board's is its height in the estimator's world, whose ground
+     drifts with every step (absolute height is unobservable - fusion.c). Fed
+     raw, the stance foot read 7 cm BELOW the floor after 6 s of a simulated
+     walk, and the policy fell within 2.3 s even with perfect contact
+     sensing. The lower foot is taken as the floor - as pelvis_z here always
+     has been - so the drift cancels out of both, leaving leg kinematics and
+     the filter's tilt, which are good to millimetres.
+
 Frame layout, training order (zeus_env.py _obs1), for NJ = 10:
 
     pelvis_z 1 | quat 4 | gyro 3 | vel_hdg 3 | joint_pos NJ | joint_vel NJ |
@@ -138,7 +147,7 @@ class ObsAdapter:
             o, k = POLICY_INDEX[name]
             out[o:o + k] = self._field(state, name)
         o, k = POLICY_INDEX["foot_z"]
-        out[o:o + k] = foot
+        out[o:o + k] = foot - foot.min()       # above the lower foot: see 3. THE FLOOR
         out[POLICY_INDEX["phase"][0]] = float(state.phase)
         o = POLICY_INDEX["phase"][0] + 1
         out[o:o + self.p.num_joints] = self.a_prev

@@ -77,6 +77,18 @@ def test_height_is_measured_from_the_lower_foot(policy):
     assert f[IX["pelvis_z"][0]] == pytest.approx(0.93 - dz - 0.02, abs=1e-4)
 
 
+def test_a_drifted_ground_reads_as_the_same_robot(policy):
+    # The same pose, with the estimator's ground drifted 7 cm low (as it was
+    # after 6 s of a simulated walk): every height 0.07 lower. The network must
+    # see exactly the frame of the undrifted robot - stance foot at 0, swing
+    # foot 5 cm up - not a stance foot 7 cm under the floor.
+    a = ObsAdapter(policy).frame(state(policy))
+    b = ObsAdapter(policy).frame(state(policy, pelvis_z=0.93 - 0.07, foot_z=[0.05 - 0.07, -0.07]))
+    o, n = IX["foot_z"]
+    assert list(b[o:o + n]) == pytest.approx([0.05, 0.0], abs=1e-12)
+    assert b == pytest.approx(a, abs=1e-12)
+
+
 def test_torso_pitch_rate_is_not_forward_speed(policy):
     # Pitching forward at 1 rad/s with the hips still: the IMU, 0.24 m above
     # them, moves 0.24 m/s forward. The base speed is the only thing trained on.
