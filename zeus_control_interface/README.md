@@ -56,10 +56,12 @@ two protocol versions.
 
 **Raw SI values.** The STM32 applies no scaling, clipping or normalisation.
 `ObsAdapter` turns the block into the network's input: the block with the IMU
-corrected to the hip centre and the starting yaw removed, plus the previous action
-(10) and the commanded speed (1). That is a 61-value frame, stacked three deep at
-50 Hz, oldest first, 183 inputs. `Policy.act` applies the frozen training
-normaliser.
+corrected to the hip centre, the starting yaw removed, foot heights measured from
+the lower foot (which reads 5 mm, where training's did), and a foot within 8 mm of
+the lower one counted as down whatever its switch says, plus the previous action
+(8) and the commanded speed (1). That is a 53-value frame, stacked three deep at
+50 Hz, oldest first, 159 inputs. `Policy.act` applies the frozen training
+normaliser. The reasons are in `obs_adapter.py`'s docstring.
 
 Joint arrays follow the [joint map](../README.md#joint-map). An idle command is
 `[0.0] * 8`.

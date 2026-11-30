@@ -18,7 +18,7 @@ To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
 |---|---|
 | Network, weights, `policy.npz`, `golden.npz`, `manifest.json` | **unchanged** |
 | `sim_check/` (closed-loop check and its results) | `closed_loop_check.py` **unchanged**; `estimator_loop.py` **added** (2026-11-29) |
-| Observation construction (`ObsAdapter`: frame, history, normalisation) | **changed** 2026-11-29: `foot_z` measured from the lower foot; nothing else |
+| Observation construction (`ObsAdapter`: frame, history, normalisation) | **changed** 2026-11-29: `foot_z` measured from the lower foot; 2026-11-30: the lower foot reads 5 mm, and `contact` is the switch or a foot within 8 mm of the lower one; nothing else |
 | Action path (`ResidualFilter`, 50 Hz decimation, scaling, residual clip) | **unchanged** |
 | Fall detection (`Guards.fallen`: tilt and height thresholds) | **unchanged** |
 | Default bundle | **changed**: it pointed at the 10-joint Mukesh policy |
@@ -92,6 +92,34 @@ height limits.
   the lower sole centre sits a few mm up and now reads 0.
   `test_a_drifted_ground_reads_as_the_same_robot`. Works with the old firmware
   too; no flash needed.
+- **The lower foot reads 5 mm, and a foot on the floor is in contact**
+  (2026-11-30, `frame()`, `FLOOR_OFFSET_M`, `CONTACT_HEIGHT_M`). Two more
+  differences from training, both found with `estimator_loop.py`'s method
+  (96 paired starts, 10 s each, the robot's measured IMU noise, firmware
+  estimator with the gyro-only glitch filter):
+  - *Floor.* Training's floor meets a sole at its lowest corner and its
+    `foot_z` is the sole's centre; a foot is rarely flat, so the lower sole
+    centre sat a median 4 mm up, where the line above made it exactly 0. Lower
+    foot at 0: 6.0 s walked on average; 3 mm 7.1; **5 mm 7.6**; 10 mm 7.2;
+    20 mm 4.7. Measuring from the lower foot's lowest corner (from the foot's
+    tilt) walked 8.0 s, but only with the simulator's true foot angles; on the
+    robot they come from leg zeros that disagreed by up to 5° in the recorded
+    walks, about 1.8 mm of corner height per degree. A constant until the leg
+    zeros are measured.
+  - *Contact.* Training's flag is "any part of the sole touches"; the board's
+    is one switch at the centre of the sole, and both switches were open for
+    37–79% of every walk recorded 2026-11-23…27. `contact` is now the switch,
+    or 1 for a foot within 8 mm of the lower foot, so the lower foot always
+    reads down. A closed switch is always believed. Switch alone 6.0 s; switch
+    or within 8 mm 8.5 s; **both changes 8.9 s, 67 of 96 starts the full 10 s**;
+    everything true 9.7 s.
+
+  `pelvis_z` and `Guards` are untouched: training's height was already from the
+  lower sole centre, and arming and release still read the raw switches
+  ("both feet must be down"). `closed_loop_check.py`'s `check_obs` compares with
+  training's own observation, so it now reports these two differences on
+  purpose. `test_the_lower_foot_reads_where_training_s_did`,
+  `test_contact_is_the_switch_or_a_foot_on_the_floor`. No flash needed.
 
 ### `rl_policy_node.py`
 
@@ -149,7 +177,10 @@ zeroes the ankles when it starts, and on demand.
 ### Tests, packaging, README
 
 - `test_obs_adapter.py`: tests for the arm/release split, the frozen clock, and
-  the float32 start phase.
+  the float32 start phase; and (2026-11-30) the 5 mm floor and the contact flag.
+- `README.md` (2026-11-30): the adapter paragraph says what it does to foot
+  heights and contact, and gives the 8-joint frame (53 values, 159 inputs); it
+  still said 61 and 183, for ten joints.
 - `e2e_policy.py`: soft start, hold, release, and ankle cases against
   `fake_board`.
 - `setup.py`, `package.xml`, `README.md`: back to protocol v9 defaults and the
@@ -208,4 +239,5 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | `aa48140` | 2026-11-23 | BACK TO STANDING goes to zero (log text) |
 | `1fbeb43` | 2026-11-23 | ankle-zero pre-check removed |
 | `15d3b07` | 2026-11-23 | start window accepts the board's float32 0.95 |
-| (this entry's commit) | 2026-11-29 | `foot_z` from the lower foot; `sim_check/estimator_loop.py` |
+| `f6f0759` | 2026-11-29 | `foot_z` from the lower foot; `sim_check/estimator_loop.py` |
+| (this entry's commit) | 2026-11-30 | lower foot reads 5 mm; `contact` from the switch or the foot's height |

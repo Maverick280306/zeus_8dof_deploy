@@ -27,7 +27,20 @@ MuJoCo.
      has been - so the drift cancels out of both, leaving leg kinematics and
      the filter's tilt, which are good to millimetres.
 
-Frame layout, training order (zeus_env.py _obs1), for NJ = 10:
+     And 5 mm above it (2026-11-30). Training's floor meets each sole at its
+     lowest corner, and its foot_z is the sole's CENTRE: a foot is rarely
+     flat, so the lower sole centre sat a median 4 mm up in training, where
+     this read exactly 0. See FLOOR_OFFSET_M.
+
+  4. CONTACT (2026-11-30). Training's flag is "any part of that sole touches
+     the floor" (zeus_env.py _contacts). The board's is one switch at the
+     centre of the sole, open whenever the foot rocks onto its heel or toe:
+     both switches were open for 37-79% of every walk recorded 2026-11-23..27,
+     although a walking robot always has a foot down. A foot within
+     CONTACT_HEIGHT_M of the lower one is now down, whatever its switch says;
+     a closed switch is still always believed.
+
+Frame layout, training order (zeus_env.py _obs1), for NJ = 8:
 
     pelvis_z 1 | quat 4 | gyro 3 | vel_hdg 3 | joint_pos NJ | joint_vel NJ |
     spring_angle 4 | ref_angle NJ | contact 2 | foot_z 2 | phase 1 |
@@ -44,13 +57,36 @@ from typing import Optional
 
 import numpy as np
 
-from zeus_link.nexus_proto import POLICY_INDEX, STREAM_HOLD, STREAM_RAMP
+from zeus_link.nexus_proto import (CONTACT_LEFT, CONTACT_RIGHT, POLICY_INDEX, STREAM_HOLD,
+                                   STREAM_RAMP)
 
 from .policy_runtime import Policy
 
 # Foot height is NaN when the leg's joints were unreadable that tick. Training
 # never saw NaN, and a held value is close for a few ticks, not for long.
 MAX_HELD_FOOT_FRAMES = 5
+
+# foot_z is NOT in contact's order: [0] right, [1] left, as in training's own
+# observation (zeus_env.py _obs1), against contact's left, right.
+FOOT_Z_RIGHT, FOOT_Z_LEFT = 0, 1
+
+# Where the lower foot reads (3. THE FLOOR). In the policy's own simulator, on
+# the firmware estimator (96 paired starts, 10 s each, the robot's measured IMU
+# noise), the lower foot at 0 walked 6.0 s on average; 3 mm 7.1; 5 mm 7.6;
+# 10 mm 7.2; 20 mm 4.7. The exact version - the floor at the lower foot's
+# lowest corner, from the foot's tilt - walked 8.0, but with the simulator's
+# TRUE foot angles. On the robot those come from the leg zeros, which disagreed
+# by up to 5 degrees in the recorded walks, and each degree moves a corner of
+# this 210 x 104 mm sole by up to 1.8 mm: noise the size of the 4 mm being
+# corrected. A constant cannot go wrong that way. Revisit once the leg zeros
+# are measured.
+FLOOR_OFFSET_M = 0.005
+
+# A foot this close to the lower one is down (4. CONTACT), so the lower foot
+# always is. Same simulator: the switch alone walked 6.0 s; switch or within
+# 8 mm 8.5 s; that and FLOOR_OFFSET_M 8.9 s, 67 of 96 starts the full 10 s.
+# Everything true: 9.7 s.
+CONTACT_HEIGHT_M = 0.008
 
 
 def rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -104,7 +140,7 @@ class ObsAdapter:
         return float(state.pelvis_z) - float(rotate(quat, self.p.imu_in_base)[2])
 
     def frame(self, state) -> Optional[np.ndarray]:
-        """One raw 61-value frame, or None if the state cannot be trusted."""
+        """One raw frame of policy.frame_size values, or None if the state cannot be trusted."""
         quat_raw = self._field(state, "quat")
         n = float(np.linalg.norm(quat_raw))
         if not math.isfinite(n) or n < 0.5:
@@ -143,11 +179,16 @@ class ObsAdapter:
         out[o:o + k] = gyro
         o, k = POLICY_INDEX["vel_hdg"]
         out[o:o + k] = lat, fwd, up
-        for name in ("joint_pos", "joint_vel", "spring_angle", "ref_angle", "contact"):
+        for name in ("joint_pos", "joint_vel", "spring_angle", "ref_angle"):
             o, k = POLICY_INDEX[name]
             out[o:o + k] = self._field(state, name)
+        above = foot - foot.min()              # above the lower foot: see 3. THE FLOOR
+        switch = self._field(state, "contact")
+        o = POLICY_INDEX["contact"][0]         # see 4. CONTACT
+        for c, z in ((CONTACT_LEFT, FOOT_Z_LEFT), (CONTACT_RIGHT, FOOT_Z_RIGHT)):
+            out[o + c] = 1.0 if above[z] < CONTACT_HEIGHT_M else switch[c]
         o, k = POLICY_INDEX["foot_z"]
-        out[o:o + k] = foot - foot.min()       # above the lower foot: see 3. THE FLOOR
+        out[o:o + k] = above + FLOOR_OFFSET_M
         out[POLICY_INDEX["phase"][0]] = float(state.phase)
         o = POLICY_INDEX["phase"][0] + 1
         out[o:o + self.p.num_joints] = self.a_prev

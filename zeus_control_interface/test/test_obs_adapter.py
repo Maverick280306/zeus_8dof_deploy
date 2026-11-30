@@ -12,8 +12,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from zeus_control_interface.obs_adapter import (Guards, MAX_HELD_FOOT_FRAMES, ObsAdapter,
-                                                ResidualFilter, quat_yaw, rotate, without_yaw)
+from zeus_control_interface.obs_adapter import (CONTACT_HEIGHT_M, FLOOR_OFFSET_M, Guards,
+                                                MAX_HELD_FOOT_FRAMES, ObsAdapter, ResidualFilter,
+                                                quat_yaw, rotate, without_yaw)
 from zeus_control_interface.policy_runtime import Policy
 from zeus_link import nexus_proto as P
 
@@ -56,7 +57,7 @@ def test_frame_is_the_packet_block_plus_prev_action_and_speed(policy):
     o, n = IX["contact"]
     assert list(f[o:o + n]) == [1.0, 0.0]            # left, then right
     o, n = IX["foot_z"]
-    assert list(f[o:o + n]) == [0.05, 0.0]           # right, then left
+    assert list(f[o:o + n]) == pytest.approx([0.055, 0.005], abs=1e-12)   # right, then left
     assert f[IX["phase"][0]] == pytest.approx(0.1)
     assert f[P.POLICY_COUNT:P.POLICY_COUNT + P.NUM_JOINTS] == pytest.approx(a.a_prev)
     assert f[-1] == pytest.approx(policy.gait.speed)
@@ -80,13 +81,44 @@ def test_height_is_measured_from_the_lower_foot(policy):
 def test_a_drifted_ground_reads_as_the_same_robot(policy):
     # The same pose, with the estimator's ground drifted 7 cm low (as it was
     # after 6 s of a simulated walk): every height 0.07 lower. The network must
-    # see exactly the frame of the undrifted robot - stance foot at 0, swing
-    # foot 5 cm up - not a stance foot 7 cm under the floor.
+    # see exactly the frame of the undrifted robot - stance foot at training's
+    # 5 mm, swing foot 5 cm above it - not a stance foot 7 cm under the floor.
     a = ObsAdapter(policy).frame(state(policy))
     b = ObsAdapter(policy).frame(state(policy, pelvis_z=0.93 - 0.07, foot_z=[0.05 - 0.07, -0.07]))
     o, n = IX["foot_z"]
-    assert list(b[o:o + n]) == pytest.approx([0.05, 0.0], abs=1e-12)
+    assert list(b[o:o + n]) == pytest.approx([0.055, 0.005], abs=1e-12)
     assert b == pytest.approx(a, abs=1e-12)
+
+
+def test_the_lower_foot_reads_where_training_s_did(policy):
+    # Training's lower sole centre sat a median 4 mm above its floor: the floor
+    # meets a sole at its lowest corner, and a foot is rarely flat. Right foot
+    # 3 cm above the left, in a world drifted 20 cm: the network must read the
+    # left at 5 mm and the right at 35 mm. Read at 0 (as f6f0759 had it), the
+    # policy walked 6.0 s of 10 in simulation; at 5 mm, 7.6.
+    assert FLOOR_OFFSET_M == 0.005
+    f = ObsAdapter(policy).frame(state(policy, pelvis_z=0.93 - 0.2, foot_z=[0.03 - 0.2, -0.2]))
+    o, n = IX["foot_z"]
+    assert list(f[o:o + n]) == pytest.approx([0.035, 0.005], abs=1e-12)
+
+
+# (switch left/right, foot_z right/left) -> what the network must see, left/right.
+# Wrong, the policy is told its stance foot is in the air every time that foot
+# rocks onto the edge of its sole - and the centre switch says exactly that for
+# 37-79% of a walk. In simulation that alone cost 2.5 s of a 10 s walk.
+@pytest.mark.parametrize("switch, foot_z, want", [
+    ([0.0, 0.0], [0.05, 0.0], [1.0, 0.0]),     # on the left foot, its switch open (on its heel)
+    ([0.0, 0.0], [0.0, 0.05], [0.0, 1.0]),     # the same on the right: the orders differ
+    ([0.0, 0.0], [0.007, 0.0], [1.0, 1.0]),    # both feet down, 7 mm apart, both on their edges
+    ([0.0, 0.0], [0.009, 0.0], [1.0, 0.0]),    # right foot 9 mm up: lifting off, in the air
+    ([0.0, 1.0], [0.03, 0.0], [1.0, 1.0]),     # a closed switch is believed, wherever the legs say
+    ([1.0, 1.0], [0.0, 0.0], [1.0, 1.0]),      # and both closed, both flat: no change at all
+])
+def test_contact_is_the_switch_or_a_foot_on_the_floor(policy, switch, foot_z, want):
+    assert CONTACT_HEIGHT_M == 0.008
+    f = ObsAdapter(policy).frame(state(policy, contact=switch, foot_z=foot_z))
+    o, n = IX["contact"]
+    assert list(f[o:o + n]) == want
 
 
 def test_torso_pitch_rate_is_not_forward_speed(policy):
