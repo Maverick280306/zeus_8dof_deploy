@@ -53,3 +53,60 @@ def test_a_held_still_robot_is_measured_and_a_pushed_one_is_refused():
     assert not pushed["still"] and len(pushed["why_not"]) == 2
     short = tilt.level_measurement(g[None, :].repeat(100, 0), np.zeros((100, 3)))
     assert not short["still"]
+
+
+# ---- ImuTilt: the stored gait's tilt stop, from the IMU alone (2026-12-05) ----
+
+from zeus_link.tilt import ImuTilt  # noqa: E402
+
+G = 9.81
+
+
+def _feed(t, gyro, accel, seconds, rate=1000, t0=0):
+    n = int(seconds * rate)
+    for i in range(n):
+        t.update(gyro, accel, t0 + i * (1_000_000 // rate))
+    return t0 + n * (1_000_000 // rate)
+
+
+def test_imu_tilt_hanging_straight_does_not_drift():
+    # The night it was asked for: the robot hung 1.7 deg off vertical, the
+    # estimator (no foot down) climbed past 7 deg on 0.01 rad/s of gyro bias.
+    # The IMU tilt must sit at 1.7 deg for a minute with that bias - a drift
+    # here is the robot stopped for a fall it is not having.
+    a = [-G * math.sin(math.radians(1.7)), 0.0, G * math.cos(math.radians(1.7))]
+    t = ImuTilt()
+    _feed(t, [0.01, -0.006, 0.004], a, 60.0)
+    assert abs(t.deg - 1.7) < 0.8
+    assert t.why_blind(0, 1) is None
+
+
+def test_imu_tilt_follows_a_real_fall_through_the_gyro():
+    # A fall is a rotation the gyro sees at once: 30 deg in 0.5 s about the
+    # pitch axis, with the accelerometer still reading 1 g up (falling bodies
+    # read little else). The gyro alone must carry the tilt past 20 deg.
+    t = ImuTilt()
+    t0 = _feed(t, [0, 0, 0], [0, 0, G], 1.0)
+    w = math.radians(30.0) / 0.5
+    _feed(t, [0.0, w, 0.0], [0, 0, G], 0.5, t0=t0)
+    assert t.deg > 20.0
+
+
+def test_imu_tilt_settles_to_a_held_tilt():
+    # Tipped and held at 30 deg: the accelerometer's answer, within 1 deg, in
+    # a few time constants.
+    th = math.radians(30.0)
+    t = ImuTilt()
+    _feed(t, [0, 0, 0], [-G * math.sin(th), 0.0, G * math.cos(th)], 5.0)
+    assert abs(t.deg - 30.0) < 1.0
+
+
+def test_imu_tilt_blind_without_gravity():
+    # The first reading that night: an IMU sending all zeros. Zero is not
+    # level, it is nothing - blind, so GAIT HOLD/WALK refuse.
+    t = ImuTilt()
+    _feed(t, [0, 0, 0], [0, 0, 0], 1.0)
+    assert t.deg is None and "gravity" in t.why_blind(0, 1)
+    t2 = ImuTilt()
+    _feed(t2, [0, 0, 0], [0, 0, G], 0.1)
+    assert "IMU fault" in t2.why_blind(1, 1)

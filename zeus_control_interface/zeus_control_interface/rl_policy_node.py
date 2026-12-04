@@ -53,10 +53,10 @@ services, and a status topic:
 STORED GAIT ONLY (2026-12-04, the builder's call). No network, no start
 condition: the board's stored gait, open loop. Its stops are the torso tilt
 (gait_tilt_stop_deg, default the policy's own 20 deg fall guard, from the
-board's estimator), the jammed-joint watch, and the board going quiet - the
-same three that end an RL walk, minus the base-height test that needs the
-policy's model. The one refusal left is a tilt stop that cannot see: an IMU
-fault, or the estimator not running (precheck.tilt_stop_blind).
+IMU ALONE since 2026-12-05 - zeus_link/tilt.py ImuTilt, gyro and
+accelerometer; the estimator, foot switches and spring encoders play no part),
+the jammed-joint watch, and the board going quiet. The one refusal left is a
+tilt stop that cannot see: an IMU fault, or no gravity reading from it.
 
 Any stop - a fall, a fault during the ramp, the stop service - leaves enable
 OFF. Nothing re-arms on its own; START has to be pressed again.
@@ -74,8 +74,9 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from zeus_link.convert import RESIDUAL_LIMIT_RAD
-from zeus_link.precheck import JamWatch, return_refusal, tilt_stop_blind, torso_tilt_deg
-from zeus_link.nexus_proto import (HEALTH_NAMES, JOINT_NAMES, NUM_JOINTS, SAFETY_ARMED,
+from zeus_link.precheck import JamWatch, return_refusal
+from zeus_link.tilt import ImuTilt
+from zeus_link.nexus_proto import (HEALTH_IMU, HEALTH_NAMES, JOINT_NAMES, NUM_JOINTS, SAFETY_ARMED,
                                    SAFETY_FAULT, SAFETY_IDLE, STREAM_ARM_BLOCKED, STREAM_HOLD,
                                    STREAM_RAMP, STREAM_RETURN)
 from .obs_adapter import tilt_of
@@ -151,8 +152,12 @@ class RLPolicyNode(Node):
         self.filter = ResidualFilter(self.policy, RATE_HZ)
         self.gate = Guards(self.policy)
         self.decim = int(round(RATE_HZ / self.policy.policy_hz))
-        # STORED GAIT ONLY: no policy, no guards, this tilt as the stop.
+        # STORED GAIT ONLY: no policy, no guards, this tilt as the stop - the
+        # IMU's own (zeus_link/tilt.py ImuTilt), not the estimator's: since
+        # 2026-12-05 the estimator, foot switches and spring encoders play no
+        # part in the stored gait.
         self.gait_only = False
+        self.imu_tilt = ImuTilt()
         self.gait_tilt_stop_deg = float(self.declare_parameter(
             'gait_tilt_stop_deg', math.degrees(self.policy.tilt_stop)).value)
 
@@ -199,6 +204,7 @@ class RLPolicyNode(Node):
             self.state_time = time.monotonic()
             self.state_rx_ns = time.monotonic_ns()
         self.state = msg
+        self.imu_tilt.update(msg.imu_gyro, msg.imu_accel, msg.timestamp_us)
         self.gate.watch_clock(msg)
 
     def disengage(self):
@@ -289,10 +295,12 @@ class RLPolicyNode(Node):
             return "going back to the standing pose - STOP first"
         if self.engaged and not self.gait_only:
             return "the policy is walking - STOP first"
-        blind = tilt_stop_blind(self.state)
+        if self.state is None:
+            return "no state from the board"
+        blind = self.imu_tilt.why_blind(self.state.health, HEALTH_IMU)
         if blind:
             return "the tilt stop cannot work: " + blind
-        tilt = torso_tilt_deg(self.state.quat)
+        tilt = self.imu_tilt.deg
         if tilt > self.gait_tilt_stop_deg:
             return (f"torso already tilted {tilt:.1f} deg, past the {self.gait_tilt_stop_deg:.0f} "
                     "deg stop - it would stop on the first tick")
@@ -361,6 +369,7 @@ class RLPolicyNode(Node):
             "can_gait": True,
             "gait_only": bool(self.gait_only),
             "gait_tilt_stop_deg": round(self.gait_tilt_stop_deg, 1),
+            "imu_tilt_deg": (None if self.imu_tilt.deg is None else round(self.imu_tilt.deg, 2)),
             "residual_peak_deg": round(float(np.degrees(self.peak_rad)), 2),
             "fall": self.fall,
             "stop_reason": self.stop_reason,
@@ -543,13 +552,13 @@ class RLPolicyNode(Node):
             self.halt(why)
             self.mode = "stopped"
             return True
-        blind = tilt_stop_blind(s)
+        blind = self.imu_tilt.why_blind(s.health, HEALTH_IMU)
         if blind:
             self.get_logger().error("STOP (stored gait only): the tilt stop went blind - " + blind)
             self.halt("stored gait only: tilt stop blind - " + blind)
             self.mode = "stopped"
             return True
-        tilt = torso_tilt_deg(s.quat)
+        tilt = self.imu_tilt.deg
         if tilt > self.gait_tilt_stop_deg:
             # A fall: latched like the policy's, STOP acknowledges it.
             self.fall = f"tilt {tilt:.1f} deg (stored gait only, stop at {self.gait_tilt_stop_deg:.0f})"
@@ -604,8 +613,8 @@ class RLPolicyNode(Node):
         cmd.enable = True
         cmd.hold = False
         if s.safety_state == SAFETY_ARMED:
-            self.get_logger().info(f"stored gait only: phase {s.phase:.2f}, tilt "
-                                   f"{torso_tilt_deg(s.quat):.1f} deg",
+            self.get_logger().info(f"stored gait only: phase {s.phase:.2f}, IMU tilt "
+                                   f"{self.imu_tilt.deg:.1f} deg",
                                    throttle_duration_sec=2.0)
 
     def run_policy(self, s, cmd):

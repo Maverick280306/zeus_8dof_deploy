@@ -97,3 +97,87 @@ def level_measurement(accel_rows, gyro_rows) -> dict:
     return dict(gravity_body=mean.tolist(), pitch_deg=pitch, roll_deg=roll,
                 samples=int(len(a)), gyro_max_deg_s=gyro_max, accel_std=spread,
                 magnitude=float(np.linalg.norm(mean)), still=not why, why_not=why)
+
+
+# ---- the IMU's own tilt, for the stored gait --------------------------------
+#
+# 2026-12-05, the builder's call: the stored gait (GAIT HOLD / GAIT WALK) is
+# stopped by the IMU's tilt ALONE - not the board's estimator, which needs a
+# foot switch closed to correct anything and, with the robot hanging or a
+# switch dead, integrates gyro bias into a tilt that grows 0.2-0.6 deg/s
+# while the robot hangs straight (measured that night: accelerometer 1.7 deg,
+# estimator past 7 and climbing). Foot switches and spring encoders play no
+# part in it.
+#
+# A complementary filter on the board's own gyro and accelerometer, already
+# in the robot's frame: the "up" direction in the body is turned by the gyro
+# each sample and pulled toward the measured gravity with a 1 s time constant.
+# The gyro carries it through a step's jolts; the accelerometer bounds the
+# drift to (gyro bias x 1 s), about half a degree. A sample whose magnitude is
+# more than 3 m/s^2 off 1 g is mostly not gravity and does not pull at all.
+
+IMU_TILT_TAU_S = 1.0
+IMU_G = 9.81
+IMU_ACCEL_TRUST = 3.0       # m/s^2 from 1 g beyond which a sample is not gravity
+IMU_DT_MAX_S = 0.05         # a longer gap is a hole in the stream: no gyro step
+
+
+class ImuTilt:
+    """Torso tilt from the IMU alone. Feed every NexusState with update();
+    read deg (angle from vertical), pitch_roll(), or why_blind()."""
+
+    def __init__(self, tau_s: float = IMU_TILT_TAU_S):
+        self.tau = float(tau_s)
+        self.reset()
+
+    def reset(self) -> None:
+        self.up: Optional[np.ndarray] = None    # unit "up" in the body frame
+        self.last_us: Optional[int] = None
+        self.last_good_us: Optional[int] = None
+
+    def update(self, gyro: Sequence[float], accel: Sequence[float], t_us: int) -> None:
+        a = np.asarray(accel, dtype=np.float64)
+        w = np.asarray(gyro, dtype=np.float64)
+        n = float(np.linalg.norm(a)) if np.all(np.isfinite(a)) else 0.0
+        good = abs(n - IMU_G) < IMU_ACCEL_TRUST
+        t_us = int(t_us)
+        dt = None
+        if self.last_us is not None:
+            dt = ((t_us - self.last_us) & 0xFFFFFFFF) * 1e-6     # 32-bit us counter
+        self.last_us = t_us
+
+        if self.up is None:
+            if good:
+                self.up = a / n
+                self.last_good_us = t_us
+            return
+        if dt is not None and 0.0 < dt <= IMU_DT_MAX_S and np.all(np.isfinite(w)):
+            # A world-fixed vector seen from a body turning at w: du/dt = -w x u.
+            self.up = self.up - dt * np.cross(w, self.up)
+        if good:
+            k = min(1.0, (dt if dt and dt <= IMU_DT_MAX_S else IMU_DT_MAX_S) / self.tau)
+            self.up = self.up + k * (a / n - self.up)
+            self.last_good_us = t_us
+        self.up = self.up / float(np.linalg.norm(self.up))
+
+    @property
+    def deg(self) -> Optional[float]:
+        if self.up is None:
+            return None
+        return math.degrees(math.acos(max(-1.0, min(1.0, float(self.up[2])))))
+
+    def pitch_roll(self) -> Tuple[float, float]:
+        if self.up is None:
+            return float("nan"), float("nan")
+        return accel_tilt(self.up)
+
+    def why_blind(self, health: int, health_imu_bit: int) -> Optional[str]:
+        """None if the tilt is live; otherwise why it cannot be trusted."""
+        if health & health_imu_bit:
+            return "IMU fault - no tilt"
+        if self.up is None:
+            return "no gravity reading from the IMU yet (accelerometer reads ~0)"
+        if self.last_us is not None and self.last_good_us is not None and \
+                ((self.last_us - self.last_good_us) & 0xFFFFFFFF) > 2_000_000:
+            return "the accelerometer has not read gravity for 2 s"
+        return None

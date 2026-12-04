@@ -72,7 +72,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from zeus_msgs.msg import NexusState
 
-from .tilt import accel_tilt, legs_tilt, quat_tilt
+from .tilt import ImuTilt, accel_tilt, legs_tilt, quat_tilt
 
 from .nexus_proto import (FUSION_OK, HEALTH_NAMES, JOINT_NAMES, SAFETY_ARMED, SAFETY_NAMES,
                           SPRING_NAMES, STREAM_ANKLES_ZEROED, STREAM_ARM_BLOCKED, STREAM_HOLD,
@@ -99,16 +99,6 @@ def _pr(pair):
     return [round(v, 1) if math.isfinite(v) else None for v in pair]
 
 
-def _tilt_deg(q) -> Optional[float]:
-    w, x, y, z = (float(v) for v in q)
-    n = math.sqrt(w * w + x * x + y * y + z * z)
-    if not math.isfinite(n) or n < 1e-6:
-        return None
-    x, y = x / n, y / n
-    c = max(-1.0, min(1.0, 1.0 - 2.0 * (x * x + y * y)))
-    return round(math.degrees(math.acos(c)), 2)
-
-
 class GuiNode(Node):
 
     def __init__(self) -> None:
@@ -121,6 +111,9 @@ class GuiNode(Node):
         self.state_t = 0.0
         self.window = collections.deque(maxlen=WINDOW)   # (act_flags, enc_valid)
         self.rate_seq = collections.deque(maxlen=200)     # (monotonic, seq)
+        # The tilt shown as THE tilt, and the one the stored gait stops on:
+        # the IMU's alone (tilt.py ImuTilt), not the estimator's (2026-12-05).
+        self.imu_tilt = ImuTilt()
         self.commander: Optional[dict] = None
         self.commander_t = 0.0
 
@@ -159,6 +152,7 @@ class GuiNode(Node):
         now = time.monotonic()
         with self.lock:
             self.state, self.state_t = msg, now
+            self.imu_tilt.update(msg.imu_gyro, msg.imu_accel, msg.timestamp_us)
             self.window.append((tuple(msg.act_flags), int(msg.enc_valid)))
             self.rate_seq.append((now, int(msg.seq)))
             armed = msg.safety_state == SAFETY_ARMED
@@ -171,7 +165,7 @@ class GuiNode(Node):
                     e = float(msg.act_target[j]) - float(msg.joint_pos[j])
                     if math.isfinite(e):
                         self.run["max_err"][j] = max(self.run["max_err"][j], abs(e))
-                t = _tilt_deg(msg.quat)
+                t = self.imu_tilt.deg
                 if t is not None:
                     self.run["max_tilt"] = max(self.run["max_tilt"], t)
                 if msg.stream_flags & STREAM_RAMP:
@@ -365,7 +359,7 @@ class GuiNode(Node):
             fused_valid=int(s.fused_valid), ok=s.fused_valid == FUSION_OK,
             pelvis_z=round(float(s.pelvis_z), 3) if math.isfinite(s.pelvis_z) else None,
             vel=[round(float(v), 3) if math.isfinite(v) else None for v in s.vel_hdg],
-            tilt=_tilt_deg(s.quat),
+            tilt=(None if self.imu_tilt.deg is None else round(self.imu_tilt.deg, 2)),
             foot_z=[round(float(v), 3) if math.isfinite(v) else None for v in s.foot_z],
             contacts=[bool(c > 0.5) for c in s.contact], accel=round(acc, 2),
             # Three independent tilts side by side (zeus_link/tilt.py): the
@@ -697,7 +691,7 @@ function render(){
   const E = S.estimator || {};
   $("est").innerHTML = L.connected ? `
     <div class="${E.ok ? "" : "meh"}">estimator ${["INVALID","CONVERGING","OK"][E.fused_valid] || E.fused_valid}</div>
-    <div>height ${f(E.pelvis_z,3)} m · tilt ${f(E.tilt,1)}°</div>
+    <div>height ${f(E.pelvis_z,3)} m · IMU tilt ${f(E.tilt,1)}°</div>
     <div>velocity lat/fwd/up ${(E.vel||[]).map(v=>f(v,3)).join(" / ")} m/s</div>
     <div class="${tiltOff(E)?"meh":""}">tilt pitch/roll: IMU ${pr(E.imu_tilt)} · estimator ${pr(E.est_tilt)}</div>
     <div class="dim">legs, if that sole is flat: left ${pr((E.legs_tilt||{}).left)} · right ${pr((E.legs_tilt||{}).right)}</div>

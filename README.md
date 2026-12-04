@@ -350,9 +350,11 @@ ros2 launch zeus_bringup walk.launch.py enable:=true hold:=false
 #     Or from the GUI, with any policy:=rl launch: GAIT HOLD arms into the hold
 #     and GAIT WALK plays the stored gait - zero residual, NONE of the policy's
 #     start checks (feet, roll, pose), from the hold or straight from idle.
-#     It stops at 20 deg of torso tilt (gait_tilt_stop_deg), a jammed joint, or
-#     STOP; it refuses only if that tilt stop is blind (IMU fault, estimator
-#     not running).
+#     It stops at 20 deg of torso tilt (gait_tilt_stop_deg) - the IMU's OWN
+#     tilt since 2026-12-05 (gyro + accelerometer, zeus_link/tilt.py ImuTilt),
+#     not the estimator's; foot switches and spring encoders play no part - a
+#     jammed joint, or STOP; it refuses only if the IMU is faulted or reads no
+#     gravity.
 #     WHICH gait it walks is the firmware's: since 2026-12-04 stm32_zeuss
 #     builds the mechanical lead's hard-coded gait by default (NEXUS_GAIT=
 #     hardcoded; since 2026-12-05 the 4 Dec workbook, 0.828 s stride, for the

@@ -278,7 +278,7 @@ class FakeBoard:
                 # Standing still until armed, like the robot.
                 pos = ([0.2 * math.sin(w + j) for j in range(P.NUM_JOINTS)]
                        if safety == P.SAFETY_ARMED else [0.0] * P.NUM_JOINTS)
-                extra = {}
+                extra = dict(imu_accel=[0.0, 0.0, 9.81])    # standing still: 1 g, up
             else:
                 n = self.gait_q.shape[0]
                 x = phase * n
@@ -314,7 +314,11 @@ class FakeBoard:
                              quat=[math.cos(h), 0.0, math.sin(h), 0.0] if tipped
                              else [1.0, 0.0, 0.0, 0.0], pelvis_z=0.77,
                              foot_z=[0.0, 0.0],
-                             contact=[0.0, 0.0] if self.feet_up else [1.0, 1.0])
+                             contact=[0.0, 0.0] if self.feet_up else [1.0, 1.0],
+                             # The IMU tips with it: the stored gait's tilt stop
+                             # reads the accelerometer and gyro, not quat.
+                             imu_accel=([-9.81 * math.sin(2 * h), 0.0, 9.81 * math.cos(2 * h)]
+                                        if tipped else [0.0, 0.0, 9.81]))
             pos = list(pos)
             pos[P.JOINT_INDEX["right_ankle_pitch"]] += self.ankle_offset
             pkt = pack_state(state_values(
