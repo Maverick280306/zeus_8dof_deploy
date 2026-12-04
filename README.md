@@ -355,7 +355,8 @@ ros2 launch zeus_bringup walk.launch.py enable:=true hold:=false
 #     not running).
 #     WHICH gait it walks is the firmware's: since 2026-12-04 stm32_zeuss
 #     builds the mechanical lead's hard-coded gait by default (NEXUS_GAIT=
-#     hardcoded, 0.539 s stride). Steps 5-6 need firmware built with
+#     hardcoded; since 2026-12-05 the 4 Dec workbook, 0.828 s stride, for the
+#     Lower_4Dec model). Steps 5-6 need firmware built with
 #     NEXUS_GAIT=rl - on the hard-coded build the policy refuses to enable.
 
 # 5. The policy, holding: arms into the hold and stays at the start pose.

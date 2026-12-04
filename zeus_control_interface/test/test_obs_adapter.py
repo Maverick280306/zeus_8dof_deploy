@@ -221,15 +221,15 @@ def test_the_old_human_gait_table_is_refused(policy):
 
 
 def test_the_hard_coded_gait_is_refused_and_told_where_to_go(policy):
-    # stm32_zeuss's default table since 2026-12-04 (Zeus_hardcoded_gait.xlsx).
+    # stm32_zeuss's default table since 2026-12-05 (Zeus_hardcoded_gait_4dec.xlsx).
     # Its hold pose at phase 0.95, deg, in hardware order - from the table,
     # rounded to 0.1. RL must not engage on it, and the operator must be told
     # that GAIT HOLD / GAIT WALK is how this board walks, not left to wonder
     # why a healthy robot "fails" a guard.
     g = Guards(policy)
     g.phase_rate = 1.0 / policy.gait.period
-    hold = [-10.6, 1.6, 22.5, -11.8,       # left:  hip pitch, roll, knee, ankle
-            -12.7, 1.4, 21.8, -9.2]        # right
+    hold = [-7.3, 1.0, 28.0, -15.2,        # left:  hip pitch, roll, knee, ankle
+            -9.7, -3.0, 25.8, -10.6]       # right
     why = g.engage_blockers(state(policy, phase=0.95,
                                   ref_angle=[math.radians(d) for d in hold]),
                             lambda m: [])
