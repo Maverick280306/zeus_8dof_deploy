@@ -631,7 +631,8 @@ $("ghold").onclick = () => act("/api/gait_hold");
 $("gwalk").onclick = () => act("/api/gait_walk",
   "STORED GAIT ONLY: the recorded gait, open loop - no policy corrections and none of the " +
   "start checks (feet, roll, pose). It stops only at " +
-  ((S && S.commander && S.commander.gait_tilt_stop_deg) || 20) + " deg of torso tilt, a jammed " +
+  ((S && S.commander && S.commander.gait_tilt_stop_deg > 0) ? S.commander.gait_tilt_stop_deg +
+   " deg of torso tilt, " : "(NO tilt stop) ") + "a jammed " +
   "joint, or STOP / space bar." + (S && S.board && S.board.safety === "ARMED" ? "" :
   " From idle the board first ramps into the stride over 3 s.") + " Go?");
 document.addEventListener("keydown", e => { if (e.code === "Space"){ e.preventDefault(); act("/api/stop"); }});
@@ -684,7 +685,7 @@ function render(){
   $("gwalk").disabled = !L.connected || !G || mode === "fallen" ||
     (C.enabled && !["holding","ready","gait_holding"].includes(mode));
   $("gaitinfo").textContent = !C ? "" : !G ? "needs policy:=rl (the commander that offers it)" :
-    `stops at ${f(C.gait_tilt_stop_deg,0)}° tilt`;
+    (C.gait_tilt_stop_deg > 0 ? `stops at ${f(C.gait_tilt_stop_deg,0)}° tilt` : "no tilt stop");
 
   $("checks").innerHTML = (S.checks||[]).map(c => `<li class="${c.level}">${esc(c.text)}</li>`).join("");
 

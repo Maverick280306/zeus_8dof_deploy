@@ -158,8 +158,11 @@ class RLPolicyNode(Node):
         # part in the stored gait.
         self.gait_only = False
         self.imu_tilt = ImuTilt()
+        # 0 = NO tilt stop at all (the builder's call, 2026-12-05: "just run
+        # it"): nothing about tilt or the IMU stops or refuses the stored gait.
+        # -p gait_tilt_stop_deg:=20.0 puts the stop back.
         self.gait_tilt_stop_deg = float(self.declare_parameter(
-            'gait_tilt_stop_deg', math.degrees(self.policy.tilt_stop)).value)
+            'gait_tilt_stop_deg', 0.0).value)
 
         self.state = None
         self.state_time = 0.0       # when seq last advanced
@@ -297,6 +300,8 @@ class RLPolicyNode(Node):
             return "the policy is walking - STOP first"
         if self.state is None:
             return "no state from the board"
+        if self.gait_tilt_stop_deg <= 0.0:
+            return None
         blind = self.imu_tilt.why_blind(self.state.health, HEALTH_IMU)
         if blind:
             return "the tilt stop cannot work: " + blind
@@ -339,8 +344,9 @@ class RLPolicyNode(Node):
         self.enable, self.gait_only, self.release = True, True, True
         self.stop_reason = None
         self.get_logger().warn(
-            "GAIT WALK: STORED GAIT ONLY, zero residual, no start checks - stops at "
-            f"{self.gait_tilt_stop_deg:.0f} deg tilt"
+            "GAIT WALK: STORED GAIT ONLY, zero residual, no start checks - "
+            + (f"stops at {self.gait_tilt_stop_deg:.0f} deg tilt" if self.gait_tilt_stop_deg > 0
+               else "NO tilt stop")
             + ("" if from_hold else "; arming, the board ramps into the stride over 3 s"))
         resp.success, resp.message = True, (
             "stored gait released - no policy" if from_hold else
@@ -552,6 +558,8 @@ class RLPolicyNode(Node):
             self.halt(why)
             self.mode = "stopped"
             return True
+        if self.gait_tilt_stop_deg <= 0.0:
+            return False                      # no tilt stop: run it
         blind = self.imu_tilt.why_blind(s.health, HEALTH_IMU)
         if blind:
             self.get_logger().error("STOP (stored gait only): the tilt stop went blind - " + blind)
@@ -613,8 +621,9 @@ class RLPolicyNode(Node):
         cmd.enable = True
         cmd.hold = False
         if s.safety_state == SAFETY_ARMED:
+            t = self.imu_tilt.deg
             self.get_logger().info(f"stored gait only: phase {s.phase:.2f}, IMU tilt "
-                                   f"{self.imu_tilt.deg:.1f} deg",
+                                   + ("-" if t is None else f"{t:.1f}") + " deg",
                                    throttle_duration_sec=2.0)
 
     def run_policy(self, s, cmd):

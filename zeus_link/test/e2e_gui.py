@@ -275,7 +275,10 @@ check("Traceback" not in out, "no exception in any node")
 print("stored gait only - no start checks, the tilt stop:", flush=True)
 PORT3 = PORT + 2
 procs, log = bring_up("gaitonly", [RL, "--ros-args", "-p", "enable:=false",
-                                   "-p", "dry_run:=false"], PORT3,
+                                   "-p", "dry_run:=false",
+                                   # off by default since 2026-12-05; on here
+                                   # so the stop itself stays tested
+                                   "-p", "gait_tilt_stop_deg:=20.0"], PORT3,
                       board_extra=("--feet-up", "--tilt-after-walk", "2.0"))
 try:
     ok, s = wait_for(PORT3, lambda s: mode(s) == "watching", 20)
