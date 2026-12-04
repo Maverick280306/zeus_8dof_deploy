@@ -55,7 +55,12 @@ body_frame:
 # ---------------------------------------------------------------------------
 links:
   base_link: torso                          # the electronics box, and the root
-  IMU-1: imu_mount                          # the IMU board, as modelled
+  IMU_1: imu_mount                          # the IMU board, as modelled
+  # Added in the 2026-12-04 export (Lower_4Dec.urdf). All three are bolted to
+  # the torso; the hips now hang from new_plate rather than from base_link.
+  new_plate: torso_plate                    # the plate both hips bolt to
+  PDB_Base: torso_pdb                       # the power distribution board base
+  Component1633: torso_part_1633            # unnamed part in the export, on the torso
 
   # ---- left leg, in chain order ----
   Hip_pitch_left: left_hip_pitch_motor
@@ -102,26 +107,28 @@ joint_defaults:
   velocity: 20.0      # rad/s, placeholder
 
 joints:
-  Hip_pitch_left_Revolute-11:      {name: left_hip_pitch,          kind: pitch, limit: [-0.7854, 0.7854]}
-  Hip_spring_right_Revolute-12:    {name: left_hip_pitch_spring,   kind: pitch, limit: [-0.7854, 0.7854], spring: true}
-  hip_roll_acc_left_Revolute-14:   {name: left_hip_roll,           kind: roll,  limit: [-0.7854, 0.7854]}
-  knee_actuator_left_Revolute-16:  {name: left_knee_pitch,         kind: pitch, limit: [-0.7854, 0.7854]}
-  Knee_spring_right_Revolute-17:   {name: left_knee_pitch_spring,  kind: pitch, limit: [-0.7854, 0.7854], spring: true}
-  Ankel_left_Revolute-19:          {name: left_ankle_pitch,        kind: pitch, limit: [-0.7854, 0.7854]}
+  # Export names (Lower_4Dec.urdf, 2026-12-04) are Revolute_<n>_<child link>.
+  # The numbers are Fusion's joint numbers and match the previous export's.
+  Revolute_11_Hip_spring_right:        {name: left_hip_pitch,          kind: pitch, limit: [-0.7854, 0.7854]}
+  Revolute_12_hip_pitch_bracket_left:  {name: left_hip_pitch_spring,   kind: pitch, limit: [-0.7854, 0.7854], spring: true}
+  Revolute_14_hip_roll_brackett_left:  {name: left_hip_roll,           kind: roll,  limit: [-0.7854, 0.7854]}
+  Revolute_16_Knee_spring_right:       {name: left_knee_pitch,         kind: pitch, limit: [-0.7854, 0.7854]}
+  Revolute_17_knee_brackett_left:      {name: left_knee_pitch_spring,  kind: pitch, limit: [-0.7854, 0.7854], spring: true}
+  Revolute_19_foot_left:               {name: left_ankle_pitch,        kind: pitch, limit: [-0.7854, 0.7854]}
 
-  Hip_pitch_right_Revolute-2:      {name: right_hip_pitch,         kind: pitch, limit: [-0.7854, 0.7854]}
-  Hip_Spring_left_Revolute-3:      {name: right_hip_pitch_spring,  kind: pitch, limit: [-0.7854, 0.7854], spring: true}
-  hip_roll_acc_right_Revolute-6:   {name: right_hip_roll,          kind: roll,  limit: [-0.7854, 0.7854]}
-  knee_right_Revolute-7:           {name: right_knee_pitch,        kind: pitch, limit: [-0.7854, 0.7854]}
-  Knee_spring_left_Revolute-8:     {name: right_knee_pitch_spring, kind: pitch, limit: [-0.7854, 0.7854], spring: true}
-  Ankel_right_Revolute-10:         {name: right_ankle_pitch,       kind: pitch, limit: [-0.7854, 0.7854]}
+  Revolute_2_Hip_Spring_left:          {name: right_hip_pitch,         kind: pitch, limit: [-0.7854, 0.7854]}
+  Revolute_3_hip_pitch_bracket_right:  {name: right_hip_pitch_spring,  kind: pitch, limit: [-0.7854, 0.7854], spring: true}
+  Revolute_6_Hip_roll_bracket_right:   {name: right_hip_roll,          kind: roll,  limit: [-0.7854, 0.7854]}
+  Revolute_7_Knee_spring_left:         {name: right_knee_pitch,        kind: pitch, limit: [-0.7854, 0.7854]}
+  Revolute_8_knee_brackett_right:      {name: right_knee_pitch_spring, kind: pitch, limit: [-0.7854, 0.7854], spring: true}
+  Revolute_10_Foot_right:              {name: right_ankle_pitch,       kind: pitch, limit: [-0.7854, 0.7854]}
 
 # ---------------------------------------------------------------------------
 # The IMU. parent is the part it is bolted to; xyz is the chip's position and
 # rpy its orientation relative to the robot's axes, at the zero pose.
 # rpy [0, 0, 0] means the chip's printed X points forward, Y left, Z up.
 #
-# This export MODELS the IMU board (link IMU-1), so xyz below is the modelled
+# This export MODELS the IMU board (link IMU_1; IMU-1 before 2026-12-04), so xyz below is the modelled
 # board's own origin rather than the guess at a box face that the previous
 # export needed. If the chip sits somewhere else on that board, correct it here.
 # ---------------------------------------------------------------------------
@@ -130,7 +137,7 @@ imu:
   # Centre of the modelled IMU board, measured from the export. The board is a
   # 23 x 25 mm outline, so the chip is within ~12 mm of this wherever it sits
   # on it.
-  xyz: [0.0000, -0.0013, 0.1274]
+  xyz: [0.0005, -0.0025, 0.1275]     # re-measured on the 2026-12-04 export
   # imu_link IS the body frame the estimator works in, so its axes are DECLARED
   # to be the robot's: X forward, Y left, Z up.
   #
@@ -164,5 +171,7 @@ imu:
 # middle, so the centre is very nearly straight below the ankle.
 # ---------------------------------------------------------------------------
 contacts:
-  left_contact:  {parent: left_foot,  xyz: [0.0056,  0.1011, -0.6648]}
-  right_contact: {parent: right_foot, xyz: [0.0056, -0.1011, -0.6648]}
+  # Re-measured on the 2026-12-04 export (clean_urdf.py --suggest): the feet
+  # sit 1.1 mm further out each side than on the previous one; height unchanged.
+  left_contact:  {parent: left_foot,  xyz: [0.0057,  0.1022, -0.6648]}
+  right_contact: {parent: right_foot, xyz: [0.0056, -0.1022, -0.6648]}
