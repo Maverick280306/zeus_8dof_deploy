@@ -220,6 +220,23 @@ def test_the_old_human_gait_table_is_refused(policy):
     assert any("left_ankle_pitch" in w for w in why)
 
 
+def test_the_hard_coded_gait_is_refused_and_told_where_to_go(policy):
+    # stm32_zeuss's default table since 2026-12-04 (Zeus_hardcoded_gait.xlsx).
+    # Its hold pose at phase 0.95, deg, in hardware order - from the table,
+    # rounded to 0.1. RL must not engage on it, and the operator must be told
+    # that GAIT HOLD / GAIT WALK is how this board walks, not left to wonder
+    # why a healthy robot "fails" a guard.
+    g = Guards(policy)
+    g.phase_rate = 1.0 / policy.gait.period
+    hold = [-10.6, 1.6, 22.5, -11.8,       # left:  hip pitch, roll, knee, ankle
+            -12.7, 1.4, 21.8, -9.2]        # right
+    why = g.engage_blockers(state(policy, phase=0.95,
+                                  ref_angle=[math.radians(d) for d in hold]),
+                            lambda m: [])
+    gait = [w for w in why if "not the training gait" in w]
+    assert gait and "GAIT HOLD / GAIT WALK" in gait[0] and "NEXUS_GAIT=rl" in gait[0]
+
+
 @pytest.mark.parametrize("phase,ok", [(0.0, True), (0.97, True), (0.29, True), (0.5, False),
                                       (0.31, False), (0.94, False),
                                       # the board's start phase 0.95f as it arrives,

@@ -23,7 +23,7 @@ To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
 | Fall detection (`Guards.fallen`: tilt and height thresholds) | **unchanged** |
 | Default bundle | **changed**: it pointed at the 10-joint Mukesh policy |
 | How the node arms, holds, releases and stops | **changed**: soft start, operator services; 2026-12-04: a STORED GAIT ONLY mode beside the policy (no network, no guards, tilt stop) |
-| What the network sees, through firmware changes | **changed**: see the last section |
+| What the network sees, through firmware changes | **changed**: see the last section. 2026-12-04: the firmware's default stored gait is the hard-coded one; the policy needs `NEXUS_GAIT=rl` (row 22) |
 
 ---
 
@@ -45,6 +45,12 @@ Nothing else in this file changed.
   pass on a standing robot, which is 20–35° from any stride pose. The robot now
   arms first, the board ramps it to the start pose, and then it releases.
   `engage_blockers()` still exists and returns both lists. (`3ce6af5`)
+- **The training-gait refusal says what to do** (2026-12-04). Since
+  `stm32_zeuss` `a3bd4e8` the firmware's default stored gait is the mechanical
+  lead's hard-coded gait, so on a board built that way this refusal is the
+  expected answer. It now adds that such a board walks with GAIT HOLD /
+  GAIT WALK, and that the policy needs firmware built with `NEXUS_GAIT=rl`.
+  The check itself (1° on any joint) is unchanged.
 - **`watch_clock()` ignores a frozen clock.** During the board's ramp and hold
   the phase is held still on purpose. Measuring the stride rate across that
   read as a broken clock. (`3ce6af5`)
@@ -247,6 +253,7 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | 18 | **Right ankle drive direction reversed** (2026-11-26, `11cc821`): `g_joint_dir` −1, was +1. Measured on its load-side encoder, never re-measured after the drive moved to its motor encoder on 2026-11-22 | **every walk from 2026-11-22 to 2026-11-26 drove the right ankle as the mirror of the policy's command**: toes up when it asked for down, with the reading mirrored to match, so the observation looked like perfect tracking. Found by rocking the robot on flat feet with the ankles backdriven: the ankles read opposite signs; after the fix both read together (−13.7 / −15.1° tipped forward) | `robot_config.c` `g_joint_dir` |
 | 19 | **TEMPORARY IMU offset, 9.1°** — superseded by row 20 (2026-11-27, `stm32_zeuss` after `11cc821`): the IMU board is loose on its mount (roll moved 0.3 → 7.45° in minutes with the legs still). Row 17's table turned so the builder's upright reads vertical | the policy's tilt observation is only right while the board stays where it was; it can shift with handling or impacts. **Fix the mount and re-measure (two positions) before trusting any run** | `robot_config.c` `g_imu_mount_R` |
 | 20 | **IMU re-mounted rigidly and measured** (2026-11-28, `stm32_zeuss` after `0737ed9`): chip X right, Y forward, Z up, from two held positions (straight; tipped forward on flat feet) with the flashed table undone | straight reads 0.0/0.0°, a 15.9° forward tilt reads +15.9° pitch and 0.0° roll; the legs agree within 1.3°. **The previous table would have read a forward lean as backward** for this mount. The release tilt limit (row in the soft-start section, temporarily 15°) can go back to 3° once a walk confirms the mount holds | `robot_config.c` `g_imu_mount_R`, `g_imu_mount_q` |
+| 22 | **The board's DEFAULT stored gait is no longer the policy's** (2026-12-04, `stm32_zeuss` `a3bd4e8`). Firmware now carries two tables and builds one with `NEXUS_GAIT`: `hardcoded` (default), the mechanical lead's designed "controlled fall" gait from `Zeus_hardcoded_gait.xlsx`, stride 0.539 s, hold pose ≈ hips −11/−13°, knees 22°, ankles −9/−12°; or `rl`, the policy's own 1.857507 s stride, unchanged to the bit | **the policy cannot run on the default build**: `arm_blockers` refuses with "stored gait is not the training gait" and the stride clock is 3.4× too fast. That is by design: the hard-coded gait is walked with GAIT HOLD / GAIT WALK (zero residual). For the policy, build with `NEXUS_GAIT=rl`; its boot banner says `APPLI: stored gait rl z1_softland_tol05 v0.30` | `stm32_zeuss` `Appli/CMakeLists.txt` `NEXUS_GAIT`, `Appli/App/gait/` |
 | 21 | **IMU glitch filter: gyro only, and nothing thrown away** (2026-11-29, `stm32_zeuss` `fusion.c`). It used to hold any sample stepping more than 0.4 rad/s or 3 m/s² from the last one believed, and propagate the old sample in its place; tuned on a robot standing still. Now only a gyro sample that leaps more than 0.4 rad/s **and** comes straight back on the next sample is a glitch, smoothed to the midpoint of its neighbours. Every sample is integrated, a leap 2.5 ms late. At most one prediction per tick (the loop budget). Also: gravity added to the gyro-bias coupling terms in `inekf.c` (small) | **`vel_hdg` was wrong while walking.** Every foot strike steps the accelerometer by more than 3 m/s². The old filter dropped 61% of a test foot strike, and in simulation the policy's velocity was off by 0.13 m/s median; it is now 0.02. On the recorded runs, real gyro glitches are still caught, about 1 sample in 11,000 standing. Policy on the estimator, centre switches, 8 randomised starts: mean survival 2.7 → 7.5 s (truth: 10 s) | `fusion.c` `IMU_GYRO_STEP`, `imu_take_one`; `inekf.c` |
 
 ---
@@ -266,4 +273,5 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | `15d3b07` | 2026-11-23 | start window accepts the board's float32 0.95 |
 | `f6f0759` | 2026-11-29 | `foot_z` from the lower foot; `sim_check/estimator_loop.py` |
 | `7b5ee4a` | 2026-11-30 | lower foot reads 5 mm; `contact` from the switch or the foot's height |
-| (this entry's commit) | 2026-12-04 | stored gait only: `gait_hold` / `gait_walk`, no guards, tilt stop |
+| `4428da6` | 2026-12-04 | stored gait only: `gait_hold` / `gait_walk`, no guards, tilt stop |
+| (this entry's commit) | 2026-12-04 | the training-gait refusal names GAIT HOLD / GAIT WALK and `NEXUS_GAIT=rl` |

@@ -378,8 +378,14 @@ class Guards:
         err = np.abs(np.asarray(state.ref_angle, dtype=np.float64) - self.p.gait.ref(state.phase))
         if not np.isfinite(err).all() or err.max() > self.REF_TOL_RAD:
             j = int(np.nanargmax(err)) if np.isfinite(err).any() else 0
+            # Since 2026-12-04 the board's DEFAULT table is the mechanical
+            # lead's hard-coded gait (stm32_zeuss NEXUS_GAIT=hardcoded), so
+            # this is the expected answer on a board built that way - say
+            # what to do instead, not only what is wrong.
             why.append(f"stored gait is not the training gait: {self.p.joint_names[j]} off by "
-                       f"{math.degrees(float(err[j])):.1f} deg")
+                       f"{math.degrees(float(err[j])):.1f} deg - a board built with the "
+                       "hard-coded gait walks it with GAIT HOLD / GAIT WALK; the policy "
+                       "needs firmware built with NEXUS_GAIT=rl")
 
         want = 1.0 / self.p.gait.period
         if self.phase_rate is None:

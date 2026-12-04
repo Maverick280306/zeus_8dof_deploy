@@ -353,6 +353,10 @@ ros2 launch zeus_bringup walk.launch.py enable:=true hold:=false
 #     It stops at 20 deg of torso tilt (gait_tilt_stop_deg), a jammed joint, or
 #     STOP; it refuses only if that tilt stop is blind (IMU fault, estimator
 #     not running).
+#     WHICH gait it walks is the firmware's: since 2026-12-04 stm32_zeuss
+#     builds the mechanical lead's hard-coded gait by default (NEXUS_GAIT=
+#     hardcoded, 0.539 s stride). Steps 5-6 need firmware built with
+#     NEXUS_GAIT=rl - on the hard-coded build the policy refuses to enable.
 
 # 5. The policy, holding: arms into the hold and stays at the start pose.
 ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true release:=false
