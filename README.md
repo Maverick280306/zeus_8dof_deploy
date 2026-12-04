@@ -347,6 +347,12 @@ ros2 launch zeus_bringup walk.launch.py enable:=true
 
 # 4b. Arm, ramp into the running gait, and walk the stored gait - no policy.
 ros2 launch zeus_bringup walk.launch.py enable:=true hold:=false
+#     Or from the GUI, with any policy:=rl launch: GAIT HOLD arms into the hold
+#     and GAIT WALK plays the stored gait - zero residual, NONE of the policy's
+#     start checks (feet, roll, pose), from the hold or straight from idle.
+#     It stops at 20 deg of torso tilt (gait_tilt_stop_deg), a jammed joint, or
+#     STOP; it refuses only if that tilt stop is blind (IMU fault, estimator
+#     not running).
 
 # 5. The policy, holding: arms into the hold and stays at the start pose.
 ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true release:=false

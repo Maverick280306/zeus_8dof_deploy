@@ -96,11 +96,12 @@ class Heartbeat:
             time.sleep(0.2)
 
 
-def bring_up(name, commander, port):
+def bring_up(name, commander, port, board_extra=()):
     link = os.path.join(tmp, name)
     log = open(os.path.join(tmp, name + ".log"), "w+")
     procs = [subprocess.Popen([os.path.join(LINK, "fake_board"), "--link", link, "--gait", GAIT,
-                               "--duration", "90"], stdout=log, stderr=subprocess.STDOUT, env=ENV)]
+                               "--duration", "90", *board_extra],
+                              stdout=log, stderr=subprocess.STDOUT, env=ENV)]
     for _ in range(50):
         if os.path.exists(link):
             break
@@ -259,6 +260,83 @@ try:
     http(PORT2, "POST", "/api/stop")
     ok, s = wait_for(PORT2, lambda s: safety(s) != "ARMED", 2)
     check(ok, "STOP disarmed it")
+    hb.on = False
+finally:
+    out = tear_down(procs, log)
+check("Traceback" not in out, "no exception in any node")
+
+# ---------------------------------------------------- stored gait only
+# The builder's test (2026-12-04): the stored gait with no policy and no start
+# checks, stopped only by the torso tilt. The fake board's feet read UP - the
+# policy's guards hold that start forever - and 2 s into every stride its
+# torso tips to 30 deg. A failure here on the robot: a gait-only button that
+# still waits on a check the builder asked to drop, or one that keeps walking
+# a robot past 20 deg.
+print("stored gait only - no start checks, the tilt stop:", flush=True)
+PORT3 = PORT + 2
+procs, log = bring_up("gaitonly", [RL, "--ros-args", "-p", "enable:=false",
+                                   "-p", "dry_run:=false"], PORT3,
+                      board_extra=("--feet-up", "--tilt-after-walk", "2.0"))
+try:
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "watching", 20)
+    check(ok and (s.get("commander") or {}).get("can_gait"),
+          f"commander offers the stored gait ({mode(s)})")
+    hb = Heartbeat(PORT3)
+
+    http(PORT3, "POST", "/api/start")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "holding"
+                     and any("feet" in b for b in s["commander"]["blockers"]), 10)
+    check(ok, f"the policy's hold, blocked: feet up ({mode(s)})")
+    code, r = http(PORT3, "POST", "/api/walk")
+    check(not r["success"], "the policy's WALK refused")
+    code, r = http(PORT3, "POST", "/api/gait_walk")
+    check(r["success"], f"GAIT WALK from that hold accepted: {r.get('message')}")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_walking"
+                     and s["board"]["soft"] == "" and safety(s) == "ARMED", 3)
+    check(ok, f"walking the stored gait, hold released ({mode(s)})")
+    off = max(abs(j["target"] - j["ref"]) for j in s["joints"])
+    check(off < 0.01, f"zero residual: commanded = stored gait (worst {off:.4f} deg)")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "fallen", 4)
+    fall = (s.get("commander") or {}).get("fall") or ""
+    check(ok and "tilt" in fall, f"the tilt stop caught the fall: {fall}")
+    ok, s = wait_for(PORT3, lambda s: safety(s) != "ARMED", 2)
+    check(ok, f"and the board disarmed ({safety(s)})")
+    code, r = http(PORT3, "POST", "/api/gait_walk")
+    check(not r["success"], f"latched: GAIT WALK refused until STOP ({r.get('message')})")
+    http(PORT3, "POST", "/api/stop")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "watching", 3)
+    check(ok, f"STOP acknowledged it ({mode(s)})")
+
+    time.sleep(0.5)
+    hb = Heartbeat(PORT3)
+    code, r = http(PORT3, "POST", "/api/gait_hold")
+    check(r["success"], f"GAIT HOLD accepted with the feet up: {r.get('message')}")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_holding"
+                     and s["board"]["soft"] == "HOLD", 8)
+    check(ok, f"ramped and holding for the stored gait ({mode(s)})")
+    code, r = http(PORT3, "POST", "/api/walk")
+    check(not r["success"], "the policy's WALK refused on a gait-only hold")
+    code, r = http(PORT3, "POST", "/api/start")
+    check(not r["success"], "START refused while the stored gait owns the robot")
+    http(PORT3, "POST", "/api/gait_walk")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_walking", 3)
+    check(ok, f"GAIT WALK from its own hold ({mode(s)})")
+    http(PORT3, "POST", "/api/stop")
+    ok, s = wait_for(PORT3, lambda s: safety(s) != "ARMED", 2)
+    check(ok, "STOP mid-stride disarmed it")
+    hb.on = False
+
+    time.sleep(0.5)
+    hb = Heartbeat(PORT3)
+    code, r = http(PORT3, "POST", "/api/gait_walk")
+    check(r["success"], f"GAIT WALK straight from idle: {r.get('message')}")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_ramping" and s["board"]["soft"] == "RAMP", 3)
+    check(ok, f"the board ramps into the stride, no hold ({mode(s)})")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_walking", 6)
+    check(ok, f"then walks it ({mode(s)})")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "fallen", 4)
+    check(ok, "and the tilt stop ends that one too")
+    http(PORT3, "POST", "/api/stop")
     hb.on = False
 finally:
     out = tear_down(procs, log)

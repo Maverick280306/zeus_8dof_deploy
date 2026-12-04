@@ -13,7 +13,8 @@ What it does, and what it deliberately does not:
     springs, the feet, health, and what the commander (rl_policy_node or the
     gait passthrough) says is blocking it.
   * It has five buttons - ZERO ANKLES, START, WALK, BACK TO STANDING, STOP -
-    and each one only
+    plus GAIT HOLD and GAIT WALK for the stored gait alone (below), and each
+    one only
     CALLS A SERVICE. It never publishes a command itself, so there is still
     exactly one thing commanding the robot: the commander node. Two command
     publishers would interleave enable true and false and fight each other.
@@ -25,6 +26,11 @@ What it does, and what it deliberately does not:
     or the hold: the board ramps over 3 s to zero on every joint, the standing
     pose, and holds it there, so the STOP that follows does not drop the legs
     from the start pose's 35 degree knee bend.
+  * GAIT HOLD / GAIT WALK (2026-12-04): the stored gait with NO policy and
+    none of the policy's start checks - feet, roll, pose, phase, estimator.
+    GAIT HOLD arms into the hold; GAIT WALK plays the gait from any hold, or
+    straight from idle. The commander still stops it at the torso tilt limit
+    (20 deg). Only rl_policy_node offers them (status can_gait).
   * DEAD-MAN. While the robot is armed from this page, the page must keep
     saying so: it sends a heartbeat every 200 ms. Nothing for HEARTBEAT_LOSS_S
     and this node stops the robot exactly as the STOP button does - a closed
@@ -137,7 +143,9 @@ class GuiNode(Node):
             ("cmd_start", "zeus/commander/start"), ("cmd_walk", "zeus/commander/walk"),
             ("cmd_stop", "zeus/commander/stop"), ("stand_down", "zeus/stand_down"),
             ("resume", "zeus/resume"), ("zero_ankles", "zeus/zero_ankles"),
-            ("cmd_return", "zeus/commander/return"))}
+            ("cmd_return", "zeus/commander/return"),
+            ("gait_hold", "zeus/commander/gait_hold"),
+            ("gait_walk", "zeus/commander/gait_walk"))}
         self.create_timer(0.05, self._watchdog, callback_group=cb)
 
         self.url = gui_url(self.port, self.key)
@@ -279,6 +287,25 @@ class GuiNode(Node):
             self.armed_by_gui = True
         self.event("BACK TO STANDING" if ok else f"BACK TO STANDING refused: {msg}")
         return ok, msg
+
+    def do_gait(self, name: str, label: str) -> tuple:
+        # Like START: lift a STOP's stand-down first, or the commander's
+        # enable never reaches the board; then the dead-man watches the run.
+        ok, msg = self.call("resume")
+        if not ok:
+            return False, f"resume refused: {msg}"
+        ok, msg = self.call(name)
+        if ok:
+            self.last_hb = time.monotonic()
+            self.armed_by_gui = True
+        self.event(label if ok else f"{label} refused: {msg}")
+        return ok, msg
+
+    def do_gait_hold(self) -> tuple:
+        return self.do_gait("gait_hold", "GAIT HOLD")
+
+    def do_gait_walk(self) -> tuple:
+        return self.do_gait("gait_walk", "GAIT WALK")
 
     def do_zero(self) -> tuple:
         ok, msg = self.call("zero_ankles")
@@ -448,7 +475,8 @@ def make_handler(node: GuiNode):
                 return
             act = {"/api/start": node.do_start, "/api/walk": node.do_walk,
                    "/api/stop": node.do_stop, "/api/zero_ankles": node.do_zero,
-                   "/api/return": node.do_return}.get(path)
+                   "/api/return": node.do_return, "/api/gait_hold": node.do_gait_hold,
+                   "/api/gait_walk": node.do_gait_walk}.get(path)
             if act is None:
                 self._json(404, dict(error="not found"))
                 return
@@ -525,6 +553,9 @@ button:disabled{opacity:.35;cursor:not-allowed}button:focus-visible{outline:3px 
 #start{background:var(--acc);color:#04121b}#walk{background:var(--ok);color:#06150e}
 #zero{background:var(--line);color:var(--ink)}
 #back{background:var(--hold);color:#120a24}
+.gait{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;
+border-top:1px solid var(--line)}
+#ghold,#gwalk{background:var(--panel);color:var(--warn);border:2px solid var(--warn)}
 #stop{background:var(--fail);color:#fff;font-size:20px;padding:16px 36px;margin-left:auto}
 .mode{font-size:22px;font-weight:700;margin:8px 0 2px}.dim{color:var(--dim)}
 ul.checks{list-style:none;margin:0;padding:0}ul.checks li{padding:3px 0}
@@ -553,6 +584,12 @@ th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:50
     <button id="walk">WALK</button>
     <button id="back" title="from anywhere - walking, holding, stopped, fallen: ramp every joint to zero over 3 s, then STOP">BACK TO STANDING</button>
     <button id="stop" title="space bar">STOP</button>
+  </div>
+  <div class="gait">
+    <span class="dim">Stored gait only — no RL, no start checks:</span>
+    <button id="ghold" title="arm into the hold, with none of the policy's checks">GAIT HOLD</button>
+    <button id="gwalk" title="play the stored gait with zero residual - from the hold, or straight from idle">GAIT WALK</button>
+    <span class="dim" id="gaitinfo"></span>
   </div>
   <div class="mode" id="mode">—</div>
   <div class="dim" id="modeinfo"></div>
@@ -596,6 +633,13 @@ $("walk").onclick = () => act("/api/walk", S && S.commander && S.commander.dry_r
   "simulation. Release anyway?" : null);
 $("stop").onclick = () => act("/api/stop");
 $("back").onclick = () => act("/api/return");
+$("ghold").onclick = () => act("/api/gait_hold");
+$("gwalk").onclick = () => act("/api/gait_walk",
+  "STORED GAIT ONLY: the recorded gait, open loop - no policy corrections and none of the " +
+  "start checks (feet, roll, pose). It stops only at " +
+  ((S && S.commander && S.commander.gait_tilt_stop_deg) || 20) + " deg of torso tilt, a jammed " +
+  "joint, or STOP / space bar." + (S && S.board && S.board.safety === "ARMED" ? "" :
+  " From idle the board first ramps into the stride over 3 s.") + " Go?");
 document.addEventListener("keydown", e => { if (e.code === "Space"){ e.preventDefault(); act("/api/stop"); }});
 
 setInterval(() => { fetch("/api/heartbeat", {method:"POST", headers:H}).catch(()=>{}); }, 200);
@@ -606,7 +650,10 @@ blocked:"Cannot arm yet", arming:"Arming the drives",
   holding:"Holding the start pose",
   returning:"Going back to the standing pose", home:"Back at the standing pose — press STOP to idle the drives", ready:"Holding — READY TO WALK", walking:"WALKING",
   running:"Running", stopped:"Stopped", fallen:"FALLEN — press STOP to acknowledge",
-  no_state:"No state from the board"};
+  no_state:"No state from the board",
+  gait_arming:"Stored gait only — arming", gait_ramping:"Stored gait only — ramping",
+  gait_holding:"Stored gait only — HOLDING, press GAIT WALK",
+  gait_walking:"STORED GAIT ONLY — WALKING (no RL)"};
 
 function render(){
   if (!S) return;
@@ -637,6 +684,13 @@ function render(){
   $("start").disabled = !L.connected || !C || C.enabled || mode === "fallen";
   $("walk").disabled = !C || !C.can_walk || mode !== "ready";
   $("back").disabled = !C || ["handshake","no_state","returning","home"].includes(mode);
+  const G = C && C.can_gait;
+  $("ghold").disabled = !L.connected || !G || C.enabled || mode === "fallen";
+  // From idle, or from any hold - the policy's too, whatever its guards say.
+  $("gwalk").disabled = !L.connected || !G || mode === "fallen" ||
+    (C.enabled && !["holding","ready","gait_holding"].includes(mode));
+  $("gaitinfo").textContent = !C ? "" : !G ? "needs policy:=rl (the commander that offers it)" :
+    `stops at ${f(C.gait_tilt_stop_deg,0)}° tilt`;
 
   $("checks").innerHTML = (S.checks||[]).map(c => `<li class="${c.level}">${esc(c.text)}</li>`).join("");
 

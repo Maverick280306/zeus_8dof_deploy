@@ -10,7 +10,10 @@ link node starts and whenever ZERO ANKLES is pressed while disarmed.
 
 from __future__ import annotations
 
-from .nexus_proto import SAFETY_FAULT, STREAM_RETURN
+import math
+from typing import Optional
+
+from .nexus_proto import FUSION_INVALID, HEALTH_IMU, SAFETY_FAULT, STREAM_RETURN
 
 
 def return_refusal(enabled: bool, safety, flags: int):
@@ -73,3 +76,47 @@ class JamWatch:
             else:
                 self.since.pop(i, None)
         return None
+
+
+# ---- stored gait only: the tilt stop --------------------------------------------
+#
+# 2026-12-04, the builder's call: walk the STORED GAIT with no policy and none
+# of the policy's start checks (feet down, start roll, pose, phase window,
+# estimator OK, health) - start it whenever, from the hold or straight from
+# idle - and keep exactly one stop of its own: the torso tilt, the same 20 deg
+# training ends an episode at and the policy's fall guard stops at. The point
+# is to see what the gait does on its own, which the guards made impossible.
+#
+# The tilt comes from the board's estimator quaternion, as the policy's fall
+# guard does. A stop that cannot see is no stop, so the one thing still
+# refused is running blind: an IMU fault, or the estimator not running at all
+# (its quaternion then reads identity - level - whatever the robot does).
+# CONVERGING is accepted: the attitude is real by then; only the position
+# and foot geometry are not yet trusted, and the stop uses neither.
+
+
+def torso_tilt_deg(quat) -> Optional[float]:
+    """Angle between the torso's z axis and vertical, deg, from the board's
+    (w, x, y, z) quaternion. Blind to yaw. None if it is not a rotation."""
+    try:
+        w, x, y, z = (float(v) for v in quat)
+    except (TypeError, ValueError):
+        return None
+    n2 = w * w + x * x + y * y + z * z
+    if not (math.isfinite(n2) and n2 > 1e-6):
+        return None
+    zz = 1.0 - 2.0 * (x * x + y * y) / n2
+    return math.degrees(math.acos(max(-1.0, min(1.0, zz))))
+
+
+def tilt_stop_blind(state) -> Optional[str]:
+    """None if the tilt stop can see the torso; otherwise why it cannot."""
+    if state is None:
+        return "no state from the board"
+    if state.health & HEALTH_IMU:
+        return "IMU fault - the tilt stop cannot see the torso"
+    if state.fused_valid == FUSION_INVALID:
+        return "estimator not running - its tilt reads level whatever the robot does"
+    if torso_tilt_deg(state.quat) is None:
+        return "the estimator's orientation is not a number"
+    return None

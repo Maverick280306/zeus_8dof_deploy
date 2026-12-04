@@ -65,3 +65,58 @@ def test_jam_ignores_an_idle_drive():
     tgt = [math.nan] * P.NUM_JOINTS          # nothing commanded
     pos = [0.5] * P.NUM_JOINTS
     assert all(w.update(tgt, pos, [0.0] * P.NUM_JOINTS, t * 0.01) is None for t in range(100))
+
+
+# ---- stored gait only: the tilt stop ------------------------------------------
+
+class _S:
+    """The four fields the tilt stop reads, nothing else."""
+    def __init__(self, quat=(1.0, 0.0, 0.0, 0.0), health=0, fused_valid=P.FUSION_OK):
+        self.quat, self.health, self.fused_valid = list(quat), health, fused_valid
+
+
+def _pitched(deg):
+    import math
+    h = math.radians(deg) / 2.0
+    return (math.cos(h), 0.0, math.sin(h), 0.0)
+
+
+def test_torso_tilt_reads_the_angle_from_vertical():
+    # Expected, written down first: level 0; 30 deg about the pitch axis 30;
+    # 25 deg about roll 25; and a pure yaw of 90 deg still 0 - turning on the
+    # spot is not falling. Wrong here, and the stored gait walks on past 20
+    # deg, or stops a robot that only turned.
+    import math
+    from zeus_link.precheck import torso_tilt_deg
+    assert abs(torso_tilt_deg((1.0, 0.0, 0.0, 0.0))) < 1e-9
+    assert abs(torso_tilt_deg(_pitched(30.0)) - 30.0) < 1e-6
+    h = math.radians(25.0) / 2.0
+    assert abs(torso_tilt_deg((math.cos(h), math.sin(h), 0.0, 0.0)) - 25.0) < 1e-6
+    h = math.radians(90.0) / 2.0
+    assert abs(torso_tilt_deg((math.cos(h), 0.0, 0.0, math.sin(h)))) < 1e-6
+    # Not normalised (float32 off the wire): the same angle.
+    q = [2.0 * v for v in _pitched(30.0)]
+    assert abs(torso_tilt_deg(q) - 30.0) < 1e-6
+
+
+def test_torso_tilt_is_none_for_what_is_not_a_rotation():
+    # A NaN or zero quaternion read as level would be a stop that never fires.
+    from zeus_link.precheck import torso_tilt_deg
+    assert torso_tilt_deg((float("nan"), 0.0, 0.0, 0.0)) is None
+    assert torso_tilt_deg((0.0, 0.0, 0.0, 0.0)) is None
+
+
+def test_tilt_stop_refuses_only_when_it_cannot_see():
+    # The stored gait's ONE condition: the stop must work. An IMU fault, or the
+    # estimator not running (quaternion stuck at identity = "level" while the
+    # robot falls), is blind. CONVERGING has a real attitude, and the feet,
+    # pose and health of the drives are deliberately not this function's
+    # business - the builder asked for no start conditions.
+    from zeus_link.precheck import tilt_stop_blind
+    assert tilt_stop_blind(_S()) is None
+    assert tilt_stop_blind(_S(fused_valid=P.FUSION_CONVERGING)) is None
+    assert tilt_stop_blind(_S(health=P.HEALTH_ENC | P.HEALTH_CAN1)) is None
+    assert "IMU" in tilt_stop_blind(_S(health=P.HEALTH_IMU))
+    assert "estimator" in tilt_stop_blind(_S(fused_valid=P.FUSION_INVALID))
+    assert tilt_stop_blind(_S(quat=(float("nan"), 0.0, 0.0, 0.0))) is not None
+    assert tilt_stop_blind(None) is not None

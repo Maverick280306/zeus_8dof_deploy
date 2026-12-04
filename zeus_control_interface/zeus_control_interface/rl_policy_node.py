@@ -42,7 +42,21 @@ services, and a status topic:
                            the node reports "ready" (holding, every guard clear)
     zeus/commander/stop    enable off: the board idles every axis. Also the
                            acknowledgement that clears a fall latch.
+    zeus/commander/gait_hold  STORED GAIT ONLY: arm into the hold with none of
+                           the guards below - no feet, roll, pose, phase,
+                           estimator or health check
+    zeus/commander/gait_walk  STORED GAIT ONLY: play the gait with zero
+                           residual - from the hold (either kind), or straight
+                           from idle (the board ramps into the running stride)
     zeus/commander_status  std_msgs/String, JSON, 10 Hz: mode, blockers, ...
+
+STORED GAIT ONLY (2026-12-04, the builder's call). No network, no start
+condition: the board's stored gait, open loop. Its stops are the torso tilt
+(gait_tilt_stop_deg, default the policy's own 20 deg fall guard, from the
+board's estimator), the jammed-joint watch, and the board going quiet - the
+same three that end an RL walk, minus the base-height test that needs the
+policy's model. The one refusal left is a tilt stop that cannot see: an IMU
+fault, or the estimator not running (precheck.tilt_stop_blind).
 
 Any stop - a fall, a fault during the ramp, the stop service - leaves enable
 OFF. Nothing re-arms on its own; START has to be pressed again.
@@ -51,6 +65,7 @@ OFF. Nothing re-arms on its own; START has to be pressed again.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 
@@ -59,9 +74,9 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from zeus_link.convert import RESIDUAL_LIMIT_RAD
-from zeus_link.precheck import JamWatch, return_refusal
+from zeus_link.precheck import JamWatch, return_refusal, tilt_stop_blind, torso_tilt_deg
 from zeus_link.nexus_proto import (HEALTH_NAMES, JOINT_NAMES, NUM_JOINTS, SAFETY_ARMED,
-                                   SAFETY_IDLE, STREAM_ARM_BLOCKED, STREAM_HOLD,
+                                   SAFETY_FAULT, SAFETY_IDLE, STREAM_ARM_BLOCKED, STREAM_HOLD,
                                    STREAM_RAMP, STREAM_RETURN)
 from .obs_adapter import tilt_of
 from zeus_link.qos import COMMAND_QOS, STATE_QOS
@@ -136,6 +151,10 @@ class RLPolicyNode(Node):
         self.filter = ResidualFilter(self.policy, RATE_HZ)
         self.gate = Guards(self.policy)
         self.decim = int(round(RATE_HZ / self.policy.policy_hz))
+        # STORED GAIT ONLY: no policy, no guards, this tilt as the stop.
+        self.gait_only = False
+        self.gait_tilt_stop_deg = float(self.declare_parameter(
+            'gait_tilt_stop_deg', math.degrees(self.policy.tilt_stop)).value)
 
         self.state = None
         self.state_time = 0.0       # when seq last advanced
@@ -160,6 +179,8 @@ class RLPolicyNode(Node):
         self.create_service(Trigger, 'zeus/commander/walk', self.on_walk)
         self.create_service(Trigger, 'zeus/commander/stop', self.on_stop)
         self.create_service(Trigger, 'zeus/commander/return', self.on_return)
+        self.create_service(Trigger, 'zeus/commander/gait_hold', self.on_gait_hold)
+        self.create_service(Trigger, 'zeus/commander/gait_walk', self.on_gait_walk)
         self.returning = False      # BACK TO STANDING asked for, until the next START/stop
         self.jam = JamWatch(JOINT_NAMES)
         self.create_timer(1.0 / RATE_HZ, self.step)
@@ -192,6 +213,7 @@ class RLPolicyNode(Node):
         self.enable = False
         self.release = False
         self.returning = False
+        self.gait_only = False
         self.stop_reason = reason
 
     # ---- operator ------------------------------------------------------------
@@ -200,6 +222,10 @@ class RLPolicyNode(Node):
         if self.fall is not None:
             resp.success, resp.message = False, (f"latched after a fall ({self.fall}) - "
                                                  "press STOP to acknowledge, then START")
+            return resp
+        if self.enable and self.gait_only:
+            resp.success, resp.message = False, ("running the stored gait only - STOP first, "
+                                                 "then START for the policy")
             return resp
         self.enable = True
         self.release = False
@@ -210,6 +236,10 @@ class RLPolicyNode(Node):
         return resp
 
     def on_walk(self, _req, resp):
+        if self.gait_only:
+            resp.success, resp.message = False, ("this hold is the stored gait's - GAIT WALK "
+                                                 "plays it; STOP, then START, for the policy")
+            return resp
         if self.mode != "ready":
             resp.success = False
             resp.message = f"not ready to walk (mode {self.mode})" + (
@@ -241,9 +271,72 @@ class RLPolicyNode(Node):
             self.enable = True
             self.returning = True
             self.release = False
+            self.gait_only = False      # the way back is stage()'s, not the gait's
             self.stop_reason = None
             self.get_logger().warn("BACK TO STANDING: ramping every joint to zero")
         resp.success, resp.message = ok, msg
+        return resp
+
+    # ---- stored gait only ----------------------------------------------------
+
+    def _gait_refusal(self):
+        """Why a GAIT button cannot act now, or None. Not a start condition on
+        the robot - feet, roll, pose and phase are deliberately not looked at -
+        only what makes the request meaningless or the tilt stop blind."""
+        if self.fall is not None:
+            return f"latched after a fall ({self.fall}) - press STOP to acknowledge first"
+        if self.returning:
+            return "going back to the standing pose - STOP first"
+        if self.engaged and not self.gait_only:
+            return "the policy is walking - STOP first"
+        blind = tilt_stop_blind(self.state)
+        if blind:
+            return "the tilt stop cannot work: " + blind
+        tilt = torso_tilt_deg(self.state.quat)
+        if tilt > self.gait_tilt_stop_deg:
+            return (f"torso already tilted {tilt:.1f} deg, past the {self.gait_tilt_stop_deg:.0f} "
+                    "deg stop - it would stop on the first tick")
+        return None
+
+    def on_gait_hold(self, _req, resp):
+        if self.gait_only and self.staged and not self.release:
+            resp.success, resp.message = True, "already holding for the stored gait"
+            return resp
+        why = self._gait_refusal()
+        if why is None and self.enable:
+            why = f"already running ({self.mode}) - STOP first"
+        if why:
+            resp.success, resp.message = False, why
+            return resp
+        self.enable, self.gait_only = True, True
+        self.release = False
+        self.stop_reason = None
+        self.get_logger().warn("GAIT HOLD: arming into the hold for the STORED GAIT ONLY - "
+                               "no policy, no start checks")
+        resp.success, resp.message = True, ("arming into the hold - stored gait only, "
+                                            "no start checks; GAIT WALK plays it")
+        return resp
+
+    def on_gait_walk(self, _req, resp):
+        if self.engaged and self.gait_only:
+            resp.success, resp.message = True, "already walking the stored gait"
+            return resp
+        why = self._gait_refusal()
+        if why:
+            resp.success, resp.message = False, why
+            return resp
+        # From any hold - this node's own, whatever the policy's guards say -
+        # or from idle, when the board ramps straight into the running stride.
+        from_hold = self.enable and self.staged
+        self.enable, self.gait_only, self.release = True, True, True
+        self.stop_reason = None
+        self.get_logger().warn(
+            "GAIT WALK: STORED GAIT ONLY, zero residual, no start checks - stops at "
+            f"{self.gait_tilt_stop_deg:.0f} deg tilt"
+            + ("" if from_hold else "; arming, the board ramps into the stride over 3 s"))
+        resp.success, resp.message = True, (
+            "stored gait released - no policy" if from_hold else
+            "arming straight into the stored gait - the board ramps into the stride over 3 s")
         return resp
 
     def on_stop(self, _req, resp):
@@ -265,6 +358,9 @@ class RLPolicyNode(Node):
             "release": bool(self.release),
             "dry_run": bool(self.dry_run),
             "can_walk": True,
+            "can_gait": True,
+            "gait_only": bool(self.gait_only),
+            "gait_tilt_stop_deg": round(self.gait_tilt_stop_deg, 1),
             "residual_peak_deg": round(float(np.degrees(self.peak_rad)), 2),
             "fall": self.fall,
             "stop_reason": self.stop_reason,
@@ -337,6 +433,13 @@ class RLPolicyNode(Node):
             self.staged = True
             self.mode = "returning"
             self.stage(s, cmd)
+        elif not self.engaged and not self.staged and self.gait_only:
+            # STORED GAIT ONLY: none of the arm guards.
+            self.staged = True
+            self.mode = "gait_arming"
+            self.get_logger().warn("stored gait only: arming, no guards"
+                                   + ("" if self.release else " - into the hold"))
+            self.stage_gait(s, cmd)
         elif not self.engaged and not self.staged:
             why = self.gate.arm_blockers(s, health_names)
             if why:
@@ -349,8 +452,12 @@ class RLPolicyNode(Node):
                 self.get_logger().warn("arm guards clear: arming into HOLD - the board "
                                        "ramps to the start pose over 3 s")
                 self.stage(s, cmd)
+        elif self.staged and self.gait_only:
+            self.stage_gait(s, cmd)
         elif self.staged:
             self.stage(s, cmd)
+        elif self.gait_only:
+            self.run_gait(s, cmd)
         else:
             self.mode = "walking"
             self.run_policy(s, cmd)
@@ -424,6 +531,82 @@ class RLPolicyNode(Node):
         self.get_logger().warn(f"released at phase {s.phase:.3f}: the gait starts, policy engaged")
         cmd.hold = False
         self.run_policy(s, cmd)
+
+    def gait_tilt_stop(self, s):
+        """True if the gait-only run had to stop this tick (and has)."""
+        if s.safety_state == SAFETY_FAULT:
+            # The board idled the drives itself and ignores enable:true until
+            # it has seen enable:false - sending true on would leave the page
+            # saying "arming" forever (gait_passthrough_node, the same lesson).
+            why = "board fault" + (f" ({', '.join(health_names(s.health))})" if s.health else "")
+            self.get_logger().error(f"STOP (stored gait only): {why}")
+            self.halt(why)
+            self.mode = "stopped"
+            return True
+        blind = tilt_stop_blind(s)
+        if blind:
+            self.get_logger().error("STOP (stored gait only): the tilt stop went blind - " + blind)
+            self.halt("stored gait only: tilt stop blind - " + blind)
+            self.mode = "stopped"
+            return True
+        tilt = torso_tilt_deg(s.quat)
+        if tilt > self.gait_tilt_stop_deg:
+            # A fall: latched like the policy's, STOP acknowledges it.
+            self.fall = f"tilt {tilt:.1f} deg (stored gait only, stop at {self.gait_tilt_stop_deg:.0f})"
+            self.get_logger().error(f"STOP: {self.fall}. Drives idled; press STOP to "
+                                    "acknowledge.")
+            self.halt(f"fall: {self.fall}")
+            self.mode = "fallen"
+            return True
+        return False
+
+    def stage_gait(self, s, cmd):
+        """STORED GAIT ONLY, before the stride runs: arming, the ramp, the hold.
+        Nothing but the tilt stop is checked, and the hold is released the
+        moment GAIT WALK asks - by clearing HOLD, the board does the rest."""
+        if self.gait_tilt_stop(s):
+            return
+        cmd.enable = True
+        cmd.hold = not self.release
+        self.blockers = []
+        f = s.stream_flags
+        if f & STREAM_ARM_BLOCKED:
+            self.mode, self.blockers = "arm_refused", [
+                "the board refuses to arm: a joint has no position (zero the ankles)"]
+            return
+        if s.safety_state != SAFETY_ARMED:
+            self.mode = "gait_arming"
+            return
+        if f & STREAM_RAMP:
+            self.mode = "gait_ramping"
+            return
+        if f & STREAM_HOLD:
+            # Asked to walk: HOLD went out clear above; the next state shows
+            # the stride running.
+            self.mode = "gait_holding"
+            self.get_logger().info("stored gait only: HOLDING the start pose - GAIT WALK plays "
+                                   "the gait", throttle_duration_sec=2.0)
+            return
+        if not self.release:
+            self.mode = "gait_arming"       # armed, the hold not reported yet
+            return
+        self.staged = False
+        self.engaged = True
+        self.get_logger().warn(f"stored gait only: the stride is running from phase "
+                               f"{s.phase:.3f}, zero residual")
+        self.run_gait(s, cmd)
+
+    def run_gait(self, s, cmd):
+        """STORED GAIT ONLY, the stride running: zero residual, the tilt stop."""
+        if self.gait_tilt_stop(s):
+            return
+        self.mode = "gait_walking"
+        cmd.enable = True
+        cmd.hold = False
+        if s.safety_state == SAFETY_ARMED:
+            self.get_logger().info(f"stored gait only: phase {s.phase:.2f}, tilt "
+                                   f"{torso_tilt_deg(s.quat):.1f} deg",
+                                   throttle_duration_sec=2.0)
 
     def run_policy(self, s, cmd):
         why = self.gate.fallen(s, self.adapter)

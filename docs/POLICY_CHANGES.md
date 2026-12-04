@@ -22,7 +22,7 @@ To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
 | Action path (`ResidualFilter`, 50 Hz decimation, scaling, residual clip) | **unchanged** |
 | Fall detection (`Guards.fallen`: tilt and height thresholds) | **unchanged** |
 | Default bundle | **changed**: it pointed at the 10-joint Mukesh policy |
-| How the node arms, holds, releases and stops | **changed**: soft start, operator services |
+| How the node arms, holds, releases and stops | **changed**: soft start, operator services; 2026-12-04: a STORED GAIT ONLY mode beside the policy (no network, no guards, tilt stop) |
 | What the network sees, through firmware changes | **changed**: see the last section |
 
 ---
@@ -153,6 +153,31 @@ Plus `zeus/commander_status`: JSON at 10 Hz with mode, blockers, stop reason
 and residual peak. The browser GUI uses these; it never publishes commands
 itself.
 
+**Stored gait only** (2026-12-04, the builder's call). Two more services, and
+two GUI buttons (GAIT HOLD, GAIT WALK), that run the board's stored gait with
+**no network and none of the guards**: no feet-down, start-roll, pose, phase
+window, estimator-OK, stride-clock, training-gait or health check. The point is
+to see what the gait does on its own, which the guards made impossible.
+
+| service (`std_srvs/Trigger`) | does |
+|---|---|
+| `zeus/commander/gait_hold` | arm into the hold, no guards. Refused only while something else runs |
+| `zeus/commander/gait_walk` | zero residual, HOLD clear: from any hold (this one's, or the policy's whatever its guards say), or straight from idle, where the board ramps into the running stride over 3 s |
+
+It stops at **torso tilt > `gait_tilt_stop_deg`** (default the policy's own
+`tilt_stop`, 20°, from the board's estimator), latched like a policy fall until
+STOP. Also kept: the jammed-joint stop, the stale-state stop, and a stop on a
+board fault (the board ignores enable until it sees enable false). The one
+thing refused is a tilt stop that cannot see: an IMU health fault, or the
+estimator not running (its quaternion then reads level whatever the robot
+does) - `zeus_link.precheck.tilt_stop_blind`. The base-height test of
+`Guards.fallen` is not used: it needs the policy's model.
+
+**Nothing the policy sees or does is changed by this**: `run_policy()`,
+`stage()` and the guards are untouched, and START / WALK / BACK TO STANDING
+behave as before. START is refused while the stored gait owns the robot, and
+WALK on a gait-only hold.
+
 **Behaviour changes worth knowing:**
 
 | | Vedant's version | now | why |
@@ -240,4 +265,5 @@ PD the policy acts through. These are the ones that matter for sim-to-real.
 | `1fbeb43` | 2026-11-23 | ankle-zero pre-check removed |
 | `15d3b07` | 2026-11-23 | start window accepts the board's float32 0.95 |
 | `f6f0759` | 2026-11-29 | `foot_z` from the lower foot; `sim_check/estimator_loop.py` |
-| (this entry's commit) | 2026-11-30 | lower foot reads 5 mm; `contact` from the switch or the foot's height |
+| `7b5ee4a` | 2026-11-30 | lower foot reads 5 mm; `contact` from the switch or the foot's height |
+| (this entry's commit) | 2026-12-04 | stored gait only: `gait_hold` / `gait_walk`, no guards, tilt stop |

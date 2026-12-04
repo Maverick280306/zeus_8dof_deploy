@@ -55,7 +55,8 @@ SOFT_START_PHASE = 0.95  # soft_start.h: least ankle bend; the only start the ro
 class FakeBoard:
 
     def __init__(self, link_path: str, error_at: float = -1.0, gait: str = "",
-                 ankle_offset_deg: float = 0.0) -> None:
+                 ankle_offset_deg: float = 0.0, tilt_after_walk: float = -1.0,
+                 feet_up: bool = False) -> None:
         self.master, slave = os.openpty()
         tty.setraw(slave)
         self._slave = slave
@@ -65,6 +66,16 @@ class FakeBoard:
         os.symlink(os.ttyname(slave), link_path)
 
         self.error_at = error_at
+        # --tilt-after-walk: this long after the stride starts running, the
+        # torso reads 30 deg pitched forward, as a fall would - what the
+        # stored-gait-only tilt stop must catch. Level again once disarmed (the
+        # robot picked up). Timed from the stride, not from boot, because
+        # discovery and the handshake take as long as they take.
+        # --feet-up: both foot switches open - a start the policy's guards
+        # refuse and the stored gait alone is allowed to make.
+        self.tilt_after_walk = tilt_after_walk
+        self.run_t0 = None
+        self.feet_up = feet_up
         # --gait: play the policy's own stride (gait_q, gait_period from its
         # policy.npz) instead of the synthetic one, and model what the soft
         # start does to the legs - standing at zero while idle, the ramp, the
@@ -292,9 +303,18 @@ class FakeBoard:
                 self._last_pos = list(pos)
                 # A healthy, converged estimator over a robot on its feet -
                 # what the policy's arm guards need to see.
+                if soft != "run":
+                    self.run_t0 = None
+                elif self.run_t0 is None:
+                    self.run_t0 = now
+                tipped = (self.tilt_after_walk >= 0 and self.run_t0 is not None
+                          and now - self.run_t0 >= self.tilt_after_walk)
+                h = math.radians(30.0) / 2.0
                 extra = dict(fused_valid=P.FUSION_OK, fk_valid=3,
-                             quat=[1.0, 0.0, 0.0, 0.0], pelvis_z=0.77,
-                             foot_z=[0.0, 0.0], contact=[1.0, 1.0])
+                             quat=[math.cos(h), 0.0, math.sin(h), 0.0] if tipped
+                             else [1.0, 0.0, 0.0, 0.0], pelvis_z=0.77,
+                             foot_z=[0.0, 0.0],
+                             contact=[0.0, 0.0] if self.feet_up else [1.0, 1.0])
             pos = list(pos)
             pos[P.JOINT_INDEX["right_ankle_pitch"]] += self.ankle_offset
             pkt = pack_state(state_values(
@@ -352,10 +372,16 @@ def main(argv=None) -> int:
                     help="a policy.npz: play its stride, and model the soft start on the legs")
     ap.add_argument("--error-at", type=float, default=-1.0,
                     help="report an ODrive error on right_ankle_pitch for 1 s from this time")
+    ap.add_argument("--tilt-after-walk", type=float, default=-1.0,
+                    help="with --gait: this many seconds into the running stride the "
+                         "torso reads 30 deg pitched forward")
+    ap.add_argument("--feet-up", action="store_true",
+                    help="with --gait: both foot switches read open")
     a = ap.parse_args(argv)
 
     board = FakeBoard(a.link, error_at=a.error_at, gait=a.gait,
-                      ankle_offset_deg=a.ankle_offset)
+                      ankle_offset_deg=a.ankle_offset, tilt_after_walk=a.tilt_after_walk,
+                      feet_up=a.feet_up)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: board.stop())
     print(f"fake STM32 streaming 1 kHz on {a.link}\n"
