@@ -1,9 +1,13 @@
 """
-The numpy network answers what SB3 answered.
+The numpy runtime against the training code (policy/lower_ankle_v1/golden.npz).
 
-golden.npz was recorded from the trained policy on real rollouts at the deployed
-speed. A failure here means the robot is not running the policy that was
-evaluated, whatever the plots look like.
+golden.npz holds real rollouts' observations and what the TRAINING code made of them - the
+network's action, the filtered action, and the joint target - computed with torch and the env
+when the bundle was exported.
+
+What a failure here would mean on the robot: the Pi runs a different network, or a different
+action filter or target mapping, than the one that learned to walk - and nothing else in the
+stack could tell, because every number it produced would still look like a plausible joint angle.
 """
 
 import os
@@ -12,47 +16,54 @@ import numpy as np
 import pytest
 
 from zeus_control_interface.policy_runtime import Policy, bundle_dir
-from zeus_link import nexus_proto as P
-
-BUNDLE = os.path.join(os.path.dirname(__file__), "..", "policy", "z1_softland_tol05")
 
 
 @pytest.fixture(scope="module")
-def policy():
-    return Policy(BUNDLE)
+def pol():
+    return Policy(bundle_dir())
 
 
-def test_matches_sb3_on_recorded_rollouts(policy):
-    g = np.load(os.path.join(BUNDLE, "golden.npz"))
-    got = np.array([policy.act(o) for o in g["obs"]])
-    assert np.abs(got - g["action"]).max() < 1e-5
+def golden():
+    return np.load(os.path.join(bundle_dir(), "golden.npz"))
 
 
-def test_the_policy_is_about_the_protocols_robot(policy):
-    assert policy.joint_names == tuple(P.JOINT_NAMES)
-    assert policy.spring_order == tuple(P.SPRING_NAMES)
-    assert policy.frame_size == P.POLICY_COUNT + P.NUM_JOINTS + 1
-    assert policy.obs_mean.size == policy.frame_size * policy.hist
+def test_the_network_reproduces_the_training_code(pol):
+    g = golden()
+    worst = max(np.abs(pol.act(o) - y).max() for o, y in zip(g["raw_obs"], g["action"]))
+    assert worst < 1e-4, worst
 
 
-def test_residual_stays_inside_what_the_board_accepts(policy):
-    # Full action on every joint must not reach the 0.1 turn the board rejects.
-    assert policy.act_scale.max() < 0.1 * 2.0 * np.pi
+def test_the_target_mapping_reproduces_the_training_code(pol):
+    g = golden()
+    worst = max(np.abs(pol.target(af) - q).max()
+                for af, q in zip(g["action_filtered"], g["joint_target"]))
+    assert worst < 1e-9, worst
 
 
-def test_bad_input_cannot_exceed_the_action_range(policy):
-    a = policy.act(np.full(policy.obs_mean.size, 1e9))
-    assert np.isfinite(a).all() and np.abs(a).max() <= 1.0
+def test_the_action_filter_is_training_s(pol):
+    # a_f = 0.5 a_f_prev + 0.5 a, from rest: a step of +1 reaches half, then three quarters.
+    pol.reset()
+    raw = pol.mean.copy()                    # any observation will do for the filter's arithmetic
+    a = np.clip(pol.act(raw), -1, 1)
+    q1 = pol.step(raw)
+    assert pol.prev == pytest.approx(0.5 * a)
+    assert q1 == pytest.approx(pol.target(0.5 * a))
+    pol.step(raw)
+    assert pol.prev == pytest.approx(0.75 * a)
 
 
-def test_gait_interpolates_and_wraps_like_the_firmware(policy):
-    g = policy.gait
-    n = g.q.shape[0]
-    assert g.ref(0.0) == pytest.approx(g.q[0])
-    assert g.ref(0.5 / n) == pytest.approx(0.5 * (g.q[0] + g.q[1]))
-    assert g.ref((n - 0.5) / n) == pytest.approx(0.5 * (g.q[n - 1] + g.q[0]))   # the seam
-    assert g.ref(1.25) == pytest.approx(g.ref(0.25))
+def test_at_rest_the_target_is_the_standing_pose(pol):
+    # Arming resets the filter, and a zero filtered action IS the standing pose: hip pitch +0.2,
+    # knee -0.4, ankle +0.2 (policy convention), the sole flat.
+    pol.reset()
+    assert pol.target(pol.prev) == pytest.approx(pol.stand)
+    assert pol.stand == pytest.approx([0.2, 0.0, -0.4, 0.2, 0.2, 0.0, -0.4, 0.2])
 
 
-def test_source_tree_is_found_without_ros():
-    assert os.path.exists(os.path.join(bundle_dir(), "policy.npz"))
+def test_the_bundle_is_the_one_the_manifest_describes(pol):
+    m = pol.manifest
+    assert m["name"] == "lower_ankle_v1"
+    assert pol.obs_dim == m["observation"]["dim"] == 38
+    assert pol.nj == m["action"]["dim"] == 8
+    assert pol.policy_hz == 50
+    assert pol.alpha == 0.5

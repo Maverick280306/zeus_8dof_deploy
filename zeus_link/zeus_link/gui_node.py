@@ -12,10 +12,10 @@ What it does, and what it deliberately does not:
     every joint's actual / commanded / reference angle, the estimator, the
     springs, the feet, health, and what the commander (rl_policy_node or the
     gait passthrough) says is blocking it.
-  * It has five buttons - ZERO ANKLES, START, WALK, BACK TO STANDING, STOP -
-    plus GAIT HOLD and GAIT WALK for the stored gait alone (below), and each
-    one only
-    CALLS A SERVICE. It never publishes a command itself, so there is still
+  * Two ways to walk. START / WALK run the policy (lower_ankle_v1, in the
+    board's policy mode, protocol v13); GAIT HOLD / GAIT WALK play the board's
+    hard-coded gait with no policy (below). With ZERO ANKLES, BACK TO STANDING
+    and STOP that is seven buttons, and each one only CALLS A SERVICE. It never publishes a command itself, so there is still
     exactly one thing commanding the robot: the commander node. Two command
     publishers would interleave enable true and false and fight each other.
   * STOP calls /zeus/stand_down on the link node first - which forwards every
@@ -571,13 +571,14 @@ th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:50
 <section class="full">
   <div class="controls">
     <button id="zero">ZERO ANKLES</button>
-    <button id="start">START</button>
-    <button id="walk">WALK</button>
+    <span class="dim" id="polname">Policy:</span>
+    <button id="start" title="arm in policy mode: ramp to the policy's standing pose and hold it">START</button>
+    <button id="walk" title="hand the robot to the policy">WALK</button>
     <button id="back" title="from anywhere - walking, holding, stopped, fallen: ramp every joint to zero over 3 s, then STOP">BACK TO STANDING</button>
     <button id="stop" title="space bar">STOP</button>
   </div>
   <div class="gait">
-    <span class="dim">Stored gait only — no RL, no start checks:</span>
+    <span class="dim">Hard-coded gait — no policy, no start checks:</span>
     <button id="ghold" title="arm into the hold, with none of the policy's checks">GAIT HOLD</button>
     <button id="gwalk" title="play the stored gait with zero residual - from the hold, or straight from idle">GAIT WALK</button>
     <span class="dim" id="gaitinfo"></span>
@@ -638,14 +639,14 @@ setInterval(() => { fetch("/api/heartbeat", {method:"POST", headers:H}).catch(()
 
 const MODES = {handshake:"Connecting to the board", watching:"Ready to START",
 blocked:"Cannot arm yet", arming:"Arming the drives",
-  arm_refused:"Board refuses to arm", ramping:"Ramping to the start pose",
-  holding:"Holding the start pose",
+  arm_refused:"Board refuses to arm", ramping:"Ramping to the policy's standing pose",
+  holding:"Holding the policy's standing pose",
   returning:"Going back to the standing pose", home:"Back at the standing pose — press STOP to idle the drives", ready:"Holding — READY TO WALK", walking:"WALKING",
   running:"Running", stopped:"Stopped", fallen:"FALLEN — press STOP to acknowledge",
   no_state:"No state from the board",
-  gait_arming:"Stored gait only — arming", gait_ramping:"Stored gait only — ramping",
-  gait_holding:"Stored gait only — HOLDING, press GAIT WALK",
-  gait_walking:"STORED GAIT ONLY — WALKING (no RL)"};
+  gait_arming:"Hard-coded gait — arming", gait_ramping:"Hard-coded gait — ramping",
+  gait_holding:"Hard-coded gait — HOLDING, press GAIT WALK",
+  gait_walking:"HARD-CODED GAIT — WALKING (no policy)"};
 
 function render(){
   if (!S) return;
@@ -661,12 +662,14 @@ function render(){
   const C = S.commander;
   const mode = C ? C.mode : null;
   $("mode").textContent = C ? (MODES[mode] || mode) : "No commander running";
+  $("polname").textContent = C && C.policy ? `Policy ${C.policy}:` : "Policy:";
   $("modeinfo").textContent = C ? `${C.node} · ${C.policy}` + (C.dry_run ? " · DRY RUN" : "") +
-     (C.residual_peak_deg ? ` · residual peak ${f(C.residual_peak_deg,1)}°` : "") +
+     (C.policy_mode ? " · board in POLICY MODE" : "") +
+     (C.residual_peak_deg ? ` · policy target up to ${f(C.residual_peak_deg,1)}° off the standing pose` : "") +
      (C.stop_reason ? ` · last stop: ${C.stop_reason}` : "") : "start walk.launch.py";
   $("blockers").innerHTML = C && C.blockers ? C.blockers.map(b => `<li>${esc(b)}</li>`).join("") : "";
   const ban = [];
-  if (C && C.dry_run) ban.push("DRY RUN: the policy computes but sends zero. A released dry run is the stored gait alone.");
+  if (C && C.dry_run) ban.push("DRY RUN: the policy computes but sends zero. In policy mode zero is the standing pose: a released dry run stands still.");
   if (C && C.fall) ban.push("FALL: " + C.fall);
   if (B.arm_blocked) ban.push("The board refuses to arm: a joint has no position.");
   $("banner").hidden = !ban.length; $("banner").textContent = ban.join(" ");
@@ -678,9 +681,10 @@ function render(){
   $("back").disabled = !C || ["handshake","no_state","returning","home"].includes(mode);
   const G = C && C.can_gait;
   $("ghold").disabled = !L.connected || !G || C.enabled || mode === "fallen";
-  // From idle, or from any hold - the policy's too, whatever its guards say.
+  // From idle, or from the stored gait's own hold. Not from the policy's: the board holds that
+  // in policy mode (v13), whose reference is the policy's pose, until it disarms.
   $("gwalk").disabled = !L.connected || !G || mode === "fallen" ||
-    (C.enabled && !["holding","ready","gait_holding"].includes(mode));
+    (C.enabled && mode !== "gait_holding");
   $("gaitinfo").textContent = !C ? "" : !G ? "needs policy:=rl (the commander that offers it)" :
     (C.gait_tilt_stop_deg > 0 ? `stops at ${f(C.gait_tilt_stop_deg,0)}° tilt` : "no tilt stop");
 

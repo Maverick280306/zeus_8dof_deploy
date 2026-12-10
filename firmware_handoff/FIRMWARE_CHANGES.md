@@ -1,5 +1,7 @@
 # Firmware for the Zeus 8-DOF policy (`stm32_zeuss`)
 
+> **History.** This describes the deployment of `z1_softland_tol05`'s firmware, retired on 2026-12-10. The policy now deployed is `lower_ankle_v1`, run in the board's policy mode (protocol v13): see [zeus_control_interface/README.md](../zeus_control_interface/README.md) and [docs/POLICY_CHANGES.md](../docs/POLICY_CHANGES.md).
+
 **Everything in this folder is DONE and in the firmware.** This is a record of
 what was changed and why, not a list of work outstanding. The firmware repo is
 private; ask for access if these files need regenerating.

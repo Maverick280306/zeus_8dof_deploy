@@ -1,5 +1,7 @@
 # Deploying the Zeus (8-DOF) walking policy
 
+> **History.** This describes the deployment of `z1_softland_tol05`, retired on 2026-12-10. The policy now deployed is `lower_ankle_v1`, run in the board's policy mode (protocol v13): see [zeus_control_interface/README.md](../zeus_control_interface/README.md) and [docs/POLICY_CHANGES.md](../docs/POLICY_CHANGES.md).
+
 For the team bringing the robot up. It says what is in this repo, what has to
 happen before the policy can run, and how to run it safely.
 

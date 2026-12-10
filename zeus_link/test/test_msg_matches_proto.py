@@ -82,7 +82,8 @@ def test_command_msg():
                       ("bool", 1, "enable"),
                       ("bool", 1, "hold"),            # v11 soft start
                       ("bool", 1, "zero_ankles"),     # v11
-                      ("bool", 1, "return_home")]     # v12
+                      ("bool", 1, "return_home"),     # v12
+                      ("bool", 1, "policy")]          # v13 policy mode
 
 
 def test_policy_fields_are_in_the_msg_in_order():

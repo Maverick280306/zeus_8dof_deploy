@@ -1,5 +1,7 @@
 # Deploying the Mukesh walking policy
 
+> **History.** This describes the deployment of the ten-joint Mukesh policy, retired on 2026-12-10. The policy now deployed is `lower_ankle_v1`, run in the board's policy mode (protocol v13): see [zeus_control_interface/README.md](../zeus_control_interface/README.md) and [docs/POLICY_CHANGES.md](../docs/POLICY_CHANGES.md).
+
 For the team bringing the robot up. It says what is in this repo, what has to
 happen before the policy can run, and how to run it safely. Firmware detail is in
 [firmware_handoff/FIRMWARE_CHANGES.md](../firmware_handoff/FIRMWARE_CHANGES.md).

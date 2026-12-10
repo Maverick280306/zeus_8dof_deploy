@@ -3,7 +3,7 @@
 <package format="3">
   <name>zeus_control_interface</name>
   <version>0.0.0</version>
-  <description>The RL policy: reads zeus/state, publishes the residual on zeus/command.</description>
+  <description>The pure-RL policy lower_ankle_v1 (policy mode, protocol v13) and the board's hard-coded gait: reads zeus/state, publishes zeus/command.</description>
   <maintainer email="vismayshah121@gmail.com">vismay</maintainer>
   <license>BSD-3-Clause</license>
 

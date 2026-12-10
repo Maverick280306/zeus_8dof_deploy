@@ -1,44 +1,44 @@
 """
-The m1_mukesh policy on the robot.
+The pure-RL policy lower_ankle_v1 on the robot, and the board's hard-coded gait.
 
     ros2 launch zeus_bringup walk.launch.py policy:=rl                        # watch: never arms
     ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true           # arms, ZERO residual
     ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true dry_run:=false   # the policy
 
-Two rates, both from training. The command stream runs at 250 Hz, because the
-board interpolates over it and faults if it stops. The network runs at 50 Hz on
-every fifth tick. Between those the residual passes through the same 4 Hz filter
-that sat inside the training environment, so it is part of the plant the policy
-learned, not a smoothing nicety: remove it and the policy is driving a robot it
-has never met.
+TWO WAYS TO WALK, from the GUI:
+  START / WALK            the policy, lower_ankle_v1 (policy/lower_ankle_v1, trained 2026-12-07
+                          on the Lower_4Dec model). It outputs ABSOLUTE joint targets.
+  GAIT HOLD / GAIT WALK   the board's stored, hard-coded gait, no policy.
 
-Inference is on the timer thread and takes about 2 ms, well inside the 4 ms tick.
-If `tick late` warnings appear on the real Pi, move it to its own thread.
+POLICY MODE (protocol v13). The policy arms the board with NexusCommand.policy set. The board's
+reference is then the policy's standing pose, fixed, on the policy's own 1.0 s clock, with no
+feed-forward, the policy's trained gains and its whole trained joint range (stm32_zeuss
+robot_config.h). So the residual this node sends is the policy's target minus that pose, and the
+drives track the target exactly. The stored gait plays no part.
 
-Enable is withheld until every Guards check passes, and a fall stands the board
-down and LATCHES: a fallen robot is not one to re-arm automatically, so it takes a
-restart of this node. dry_run runs everything but sends zero, which is the way to
-watch what the policy WOULD do on a stand. NOTE: zero residual is the stored gait,
-so a released dry run WALKS the gait - it only keeps the policy's corrections off.
+Two rates, both from training. The command stream runs at 250 Hz, because the board interpolates
+over it and faults if it stops. The network runs at 50 Hz on every fifth tick, and its target is
+held between. The policy's own action filter (a_f = 0.5 a_f + 0.5 a) is inside the runtime.
 
-STARTING FROM A STANDING ROBOT (protocol v11 soft start). The policy may only
-take over at its start pose - every joint within 5 deg of the reference, at a
-phase in the start window - and a standing robot is 20-35 deg from it. So:
+Enable is withheld until every Guards check passes, and a fall stands the board down and LATCHES:
+a fallen robot is not one to re-arm automatically. STOP acknowledges it. dry_run runs everything
+but sends zero: in policy mode zero is the standing pose, so a released dry run STANDS, with the
+policy computing what it would do.
 
-  1. arm guards pass (Guards.arm_blockers): send enable + HOLD, zero residual.
-     The board freezes its gait clock at phase 0 and ramps the joints to that
-     pose over 3 s, then holds.
-  2. the board reports HOLD and the release guards pass (at the pose, in the
-     window): send enable with HOLD clear - the stride starts - and engage.
+STARTING FROM A STANDING ROBOT (the soft start). START arms into the HOLD: the board ramps every
+joint over 3 s from where it stands to the policy's standing pose (knees 23 deg bent, hips 11.5
+forward, toes 11.5 up) and holds it, the clock frozen at 0. WALK releases it once the release
+guards pass (policy mode, at the pose, upright, both foot switches pressed): the clock starts
+and the policy takes over from its standing pose, exactly as training started.
 
-release:=false stops after step 1: armed, standing at the start pose, nothing
-walking. That is the first thing to run on the robot.
+release:=false stops after the hold: armed, standing at the pose, nothing walking. That is the
+first thing to run on the robot.
 
 OPERATOR CONTROL (the GUI, or `ros2 service call`). Three std_srvs/Trigger
 services, and a status topic:
 
     zeus/commander/start   enable: arm into the HOLD (not walking)
-    zeus/commander/walk    release the hold into the gait - accepted only when
+    zeus/commander/walk    release the hold to the policy - accepted only when
                            the node reports "ready" (holding, every guard clear)
     zeus/commander/stop    enable off: the board idles every axis. Also the
                            acknowledgement that clears a fall latch.
@@ -46,17 +46,20 @@ services, and a status topic:
                            the guards below - no feet, roll, pose, phase,
                            estimator or health check
     zeus/commander/gait_walk  STORED GAIT ONLY: play the gait with zero
-                           residual - from the hold (either kind), or straight
-                           from idle (the board ramps into the running stride)
+                           residual - from GAIT HOLD's hold, or straight from
+                           idle (the board ramps into the running stride). Not
+                           from the policy's hold: the board is in policy mode
+                           until it disarms
     zeus/commander_status  std_msgs/String, JSON, 10 Hz: mode, blockers, ...
 
-STORED GAIT ONLY (2026-12-04, the builder's call). No network, no start
-condition: the board's stored gait, open loop. Its stops are the torso tilt
-(gait_tilt_stop_deg, default the policy's own 20 deg fall guard, from the
-IMU ALONE since 2026-12-05 - zeus_link/tilt.py ImuTilt, gyro and
-accelerometer; the estimator, foot switches and spring encoders play no part),
-the jammed-joint watch, and the board going quiet. The one refusal left is a
-tilt stop that cannot see: an IMU fault, or no gravity reading from it.
+STORED GAIT ONLY (2026-12-04, the builder's call): the hard-coded gait. No
+network, no start condition: the board's stored gait, open loop, NOT policy
+mode. Its stops are the jammed-joint watch, the board going quiet, and a torso
+tilt stop that is OFF by default since 2026-12-05 (-p gait_tilt_stop_deg:=20.0
+puts it back; it reads the IMU ALONE - zeus_link/tilt.py ImuTilt - and the
+estimator, foot switches and spring encoders play no part). With the stop on,
+the one refusal left is a stop that cannot see: an IMU fault, or no gravity
+reading from it.
 
 Any stop - a fall, a fault during the ramp, the stop service - leaves enable
 OFF. Nothing re-arms on its own; START has to be pressed again.
@@ -65,7 +68,6 @@ OFF. Nothing re-arms on its own; START has to be pressed again.
 from __future__ import annotations
 
 import json
-import math
 import os
 import time
 
@@ -73,22 +75,21 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from zeus_link.convert import RESIDUAL_LIMIT_RAD
 from zeus_link.precheck import JamWatch, return_refusal
 from zeus_link.tilt import ImuTilt
 from zeus_link.nexus_proto import (HEALTH_IMU, HEALTH_NAMES, JOINT_NAMES, NUM_JOINTS, SAFETY_ARMED,
                                    SAFETY_FAULT, SAFETY_IDLE, STREAM_ARM_BLOCKED, STREAM_HOLD,
-                                   STREAM_RAMP, STREAM_RETURN)
-from .obs_adapter import tilt_of
+                                   STREAM_POLICY, STREAM_RAMP, STREAM_RETURN)
 from zeus_link.qos import COMMAND_QOS, STATE_QOS
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from zeus_msgs.msg import NexusCommand, NexusState
 
-from .obs_adapter import Guards, ObsAdapter, ResidualFilter
+from . import config as C
+from .obs_adapter import Guards, ObsAdapter
 from .policy_runtime import Policy
 
-RATE_HZ = 250.0
+RATE_HZ = float(C.LOOP_HZ)
 HANDSHAKE_TICKS = 50        # board must read IDLE/ARMED this long before enabling
 STALE_SEC = 0.02            # no new state for 20 ms -> hold the last command
 HALT_STALE_SEC = 0.1        # none for 100 ms -> stop, and stay stopped
@@ -141,17 +142,22 @@ class RLPolicyNode(Node):
         self.state_rx_ns = 0        # when the newest state reached this node
 
         self.policy = Policy()
-        # Where the IMU really is, in base_link. Default is the training model's,
-        # the top of the torso, which is unconfirmed on the robot.
-        self.policy.imu_in_base = np.array(self.declare_parameter(
-            'imu_in_base', self.policy.imu_in_base.tolist()).value, dtype=np.float64)
-        if self.policy.joint_names != tuple(JOINT_NAMES):
-            raise RuntimeError(f"policy joints {self.policy.joint_names} are not the "
-                               f"protocol's {JOINT_NAMES}: a residual would drive the wrong joint")
+        # The board joint each of the policy's joints is: a mismatch here is a target sent to the
+        # wrong joint, so it is a refusal to start, not a warning.
+        if list(self.policy.joints) != list(C.SIM_JOINTS):
+            raise RuntimeError(f"policy joints {self.policy.joints} are not config.SIM_JOINTS")
+        for n, (i, _sign) in C.BOARD_MAP.items():
+            if JOINT_NAMES[i] != C.BOARD_NAMES[n]:
+                raise RuntimeError(f"config.BOARD_MAP sends {n} to board joint {i}, which is "
+                                   f"{JOINT_NAMES[i]}, not {C.BOARD_NAMES[n]}")
         self.adapter = ObsAdapter(self.policy)
-        self.filter = ResidualFilter(self.policy, RATE_HZ)
-        self.gate = Guards(self.policy)
+        # Where the board's IMU reference point is in the policy's base frame (config.IMU_IN_BASE).
+        self.adapter.imu_in_base = np.array(self.declare_parameter(
+            'imu_in_base', C.IMU_IN_BASE.tolist()).value, dtype=np.float64)
+        self.gate = Guards(self.adapter)
         self.decim = int(round(RATE_HZ / self.policy.policy_hz))
+        self.q_target = self.gate.stand_board.copy()    # board rad, held between policy steps
+        self.session_policy = False     # the arm in progress is the policy's (policy mode)
         # STORED GAIT ONLY: no policy, no guards, this tilt as the stop - the
         # IMU's own (zeus_link/tilt.py ImuTilt), not the estimator's: since
         # 2026-12-05 the estimator, foot switches and spring encoders play no
@@ -196,9 +202,9 @@ class RLPolicyNode(Node):
 
         m = self.policy.manifest
         self.get_logger().info(
-            f"{m['run']} at {m['num_timesteps']} steps, {self.policy.gait.speed:.2f} m/s, stride "
-            f"{self.policy.gait.period:.3f} s. enable {str(self.enable).lower()}, dry_run "
-            f"{str(self.dry_run).lower()}")
+            f"{m['name']}: obs {self.policy.obs_dim}, {self.policy.nj} absolute joint targets at "
+            f"{self.policy.policy_hz:.0f} Hz, {C.V_CMD:.2f} m/s, clock {C.GAIT_PERIOD_S:.1f} s. "
+            f"enable {str(self.enable).lower()}, dry_run {str(self.dry_run).lower()}")
         if self.enable and not self.dry_run:
             self.get_logger().warn("LIVE: the policy will command the robot once every guard passes")
 
@@ -208,13 +214,13 @@ class RLPolicyNode(Node):
             self.state_rx_ns = time.monotonic_ns()
         self.state = msg
         self.imu_tilt.update(msg.imu_gyro, msg.imu_accel, msg.timestamp_us)
-        self.gate.watch_clock(msg)
 
     def disengage(self):
         self.engaged = False
         self.staged = False
         self.adapter.reset()
-        self.filter.reset()
+        self.policy.reset()
+        self.q_target = self.gate.stand_board.copy()
 
     def halt(self, reason: str):
         """Every stop ends here: enable off, and it stays off until START."""
@@ -240,8 +246,9 @@ class RLPolicyNode(Node):
         self.release = False
         self.returning = False
         self.stop_reason = None
-        self.get_logger().warn("START: arming into the HOLD")
-        resp.success, resp.message = True, "arming into the hold - the robot ramps to the start pose"
+        self.get_logger().warn("START: arming into the HOLD, policy mode")
+        resp.success, resp.message = True, ("arming into the hold - the robot ramps to the "
+                                            "policy's standing pose")
         return resp
 
     def on_walk(self, _req, resp):
@@ -255,9 +262,9 @@ class RLPolicyNode(Node):
                 ": " + "; ".join(self.blockers) if self.blockers else "")
             return resp
         self.release = True
-        self.get_logger().warn("WALK: releasing the hold into the gait"
-                               + (" - DRY RUN, the stored gait alone" if self.dry_run else ""))
-        resp.success, resp.message = True, "released into the gait"
+        self.get_logger().warn("WALK: releasing the hold to the policy"
+                               + (" - DRY RUN, it stands at the pose" if self.dry_run else ""))
+        resp.success, resp.message = True, "released to the policy"
         return resp
 
     def on_return(self, _req, resp):
@@ -335,11 +342,18 @@ class RLPolicyNode(Node):
             resp.success, resp.message = True, "already walking the stored gait"
             return resp
         why = self._gait_refusal()
+        if why is None and self.enable and self.session_policy:
+            # The board latched POLICY MODE when it armed for the policy's hold (protocol v13): its
+            # reference is the policy's standing pose, not the hard-coded gait, until it disarms.
+            # Released from here it would just stand there. Before v13 both holds were the stored
+            # gait's, and GAIT WALK played it from either.
+            why = ("holding in policy mode - the hard-coded gait needs the board armed for it: "
+                   "STOP, then GAIT WALK (or GAIT HOLD)")
         if why:
             resp.success, resp.message = False, why
             return resp
-        # From any hold - this node's own, whatever the policy's guards say -
-        # or from idle, when the board ramps straight into the running stride.
+        # From the stored gait's own hold, or from idle, when the board ramps
+        # straight into the running stride. Not from the policy's (above).
         from_hold = self.enable and self.staged
         self.enable, self.gait_only, self.release = True, True, True
         self.stop_reason = None
@@ -379,7 +393,9 @@ class RLPolicyNode(Node):
             "residual_peak_deg": round(float(np.degrees(self.peak_rad)), 2),
             "fall": self.fall,
             "stop_reason": self.stop_reason,
-            "policy": self.policy.manifest.get("run", "?"),
+            "policy": self.policy.manifest.get("name", "?"),
+            "policy_mode": bool(self.state is not None
+                                and int(self.state.stream_flags) & STREAM_POLICY),
         })
         self.status_pub.publish(msg)
 
@@ -445,11 +461,13 @@ class RLPolicyNode(Node):
         elif not self.engaged and not self.staged and self.returning:
             # Going home needs none of the arm guards - not the estimator, not
             # the feet, not an upright torso: that is what it is for.
+            self.session_policy = False
             self.staged = True
             self.mode = "returning"
             self.stage(s, cmd)
         elif not self.engaged and not self.staged and self.gait_only:
             # STORED GAIT ONLY: none of the arm guards.
+            self.session_policy = False
             self.staged = True
             self.mode = "gait_arming"
             self.get_logger().warn("stored gait only: arming, no guards"
@@ -462,10 +480,11 @@ class RLPolicyNode(Node):
                 self.get_logger().info("not arming: " + "; ".join(why),
                                        throttle_duration_sec=2.0)
             else:
+                self.session_policy = True
                 self.staged = True
                 self.mode = "arming"
-                self.get_logger().warn("arm guards clear: arming into HOLD - the board "
-                                       "ramps to the start pose over 3 s")
+                self.get_logger().warn("arm guards clear: arming into HOLD, policy mode - the "
+                                       "board ramps to the standing pose over 3 s")
                 self.stage(s, cmd)
         elif self.staged and self.gait_only:
             self.stage_gait(s, cmd)
@@ -485,9 +504,7 @@ class RLPolicyNode(Node):
 
     def stage(self, s, cmd):
         """Armed into the hold: keep it there, and release when allowed."""
-        q = np.asarray(s.quat, dtype=np.float64)
-        q = q / max(float(np.linalg.norm(q)), 1e-6)
-        if not self.returning and (s.health or tilt_of(q) > self.policy.tilt_stop):
+        if not self.returning and (s.health or self.adapter.tilt_deg(s.quat) > C.MAX_TILT_DEG):
             # Something went wrong while the robot was being moved to the pose.
             # Stand down, and STAY down: START has to be pressed again.
             reason = ("health faults during the soft start: " + ", ".join(health_names(s.health))
@@ -500,6 +517,7 @@ class RLPolicyNode(Node):
         cmd.enable = True
         cmd.hold = True
         cmd.return_home = self.returning
+        cmd.policy = self.session_policy
         if s.stream_flags & STREAM_RETURN:
             # The board's going back is final until disarm, whatever is sent
             # now - a START pressed at home does not head out again.
@@ -518,7 +536,7 @@ class RLPolicyNode(Node):
             return
         if s.stream_flags & STREAM_RAMP:
             self.mode = "ramping"
-            self.get_logger().info("ramping to the start pose", throttle_duration_sec=1.0)
+            self.get_logger().info("ramping to the standing pose", throttle_duration_sec=1.0)
             return
         if not s.stream_flags & STREAM_HOLD:
             self.mode = "arming"
@@ -528,7 +546,7 @@ class RLPolicyNode(Node):
         self.blockers = why
         if not self.release:
             self.mode = "holding" if why else "ready"
-            self.get_logger().info("HOLDING the start pose"
+            self.get_logger().info("HOLDING the standing pose"
                                    + (" - would not release: " + "; ".join(why) if why else
                                       " - ready to walk"),
                                    throttle_duration_sec=2.0)
@@ -541,9 +559,9 @@ class RLPolicyNode(Node):
 
         self.staged = False
         self.engaged, self.tick = True, 0
-        self.adapter.reset()
-        self.filter.reset()
-        self.get_logger().warn(f"released at phase {s.phase:.3f}: the gait starts, policy engaged")
+        self.adapter.arm(s.quat)            # heading frame fixed here, action filter at rest
+        self.q_target = self.gate.stand_board.copy()
+        self.get_logger().warn(f"released at phase {s.phase:.3f}: the clock starts, policy engaged")
         cmd.hold = False
         self.run_policy(s, cmd)
 
@@ -585,6 +603,7 @@ class RLPolicyNode(Node):
             return
         cmd.enable = True
         cmd.hold = not self.release
+        cmd.policy = False
         self.blockers = []
         f = s.stream_flags
         if f & STREAM_ARM_BLOCKED:
@@ -620,6 +639,7 @@ class RLPolicyNode(Node):
         self.mode = "gait_walking"
         cmd.enable = True
         cmd.hold = False
+        cmd.policy = False
         if s.safety_state == SAFETY_ARMED:
             t = self.imu_tilt.deg
             self.get_logger().info(f"stored gait only: phase {s.phase:.2f}, IMU tilt "
@@ -627,17 +647,23 @@ class RLPolicyNode(Node):
                                    throttle_duration_sec=2.0)
 
     def run_policy(self, s, cmd):
-        why = self.gate.fallen(s, self.adapter)
+        why = self.gate.fallen(s)
         if why is None and self.tick % self.decim == 0:
             t0 = time.monotonic_ns()
-            frame = self.adapter.frame(s)
-            if frame is None:
+            obs = self.adapter.build(s)
+            if obs is None:
                 why = "state went non-finite"
             else:
-                action = self.policy.act(self.adapter.stack(frame))
-                self.adapter.a_prev = action.astype(np.float64)
-                self.filter.command(action)
+                self.q_target = self.adapter.joints_to_board(self.policy.step(obs), NUM_JOINTS)
                 self.timing_row = (s.seq, self.state_rx_ns, t0, time.monotonic_ns())
+        residual = self.q_target - np.asarray(s.ref_angle, dtype=np.float64)
+        if why is None and not np.isfinite(residual).all():
+            why = "the residual went non-finite"
+        if why is None and np.abs(residual).max() > C.BOARD_POLICY_RESIDUAL_LIMIT_RAD:
+            # Cannot happen with a policy whose targets stay in its own range - so a bug, here or
+            # in the board's reference, and not one to send for the board to refuse ten times.
+            why = (f"residual {np.degrees(np.abs(residual).max()):.0f} deg, past what the board "
+                   "accepts in policy mode")
         if why is not None:
             self.fall = why
             self.get_logger().error(f"STOP: {why}. Drives idled; press STOP to acknowledge, "
@@ -646,16 +672,16 @@ class RLPolicyNode(Node):
             return
 
         self.tick += 1
-        residual = np.clip(self.filter.tick(), -RESIDUAL_LIMIT_RAD, RESIDUAL_LIMIT_RAD)
         self.peak_rad = max(self.peak_rad, float(np.abs(residual).max()))
         cmd.enable = True
+        cmd.policy = True
         if not self.dry_run:
             cmd.residual_rad = residual.astype(np.float32)
         if s.safety_state == SAFETY_ARMED:
             self.get_logger().info(
-                f"{'DRY RUN, sending zero; ' if self.dry_run else ''}"
-                f"residual peak {np.degrees(self.peak_rad):.1f} deg, phase {s.phase:.2f}",
-                throttle_duration_sec=2.0)
+                f"{'DRY RUN, sending zero - standing at the pose; ' if self.dry_run else ''}"
+                f"target off the standing pose by up to {np.degrees(self.peak_rad):.1f} deg, "
+                f"phase {s.phase:.2f}", throttle_duration_sec=2.0)
 
     def stand_down(self):
         cmd = NexusCommand()

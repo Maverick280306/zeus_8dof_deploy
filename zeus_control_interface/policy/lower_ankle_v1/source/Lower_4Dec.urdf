@@ -1,0 +1,622 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="Lower_4Dec">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0.00166298 -0.00550738 0.766193" rpy="0 0 0" />
+      <mass value="0.283926" />
+      <inertia ixx="0.000707426" iyy="0.00141051" izz="0.00142156" ixy="-8.42656e-06" iyz="-1.51859e-05" ixz="-0.000108004" />
+    </inertial>
+    <visual>
+      <origin xyz="0.000439961 -7.152e-05 -3.09872e-05" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/base_link.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000439961 -7.152e-05 -3.09872e-05" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/base_link.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="IMU_1">
+    <inertial>
+      <origin xyz="0.010137 0.00891672 0.000831206" rpy="0 0 0" />
+      <mass value="0.00700317" />
+      <inertia ixx="2.8954e-07" iyy="3.63359e-07" izz="6.49721e-07" ixy="-1.44516e-10" iyz="-1.9805e-11" ixz="-1.98686e-10" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0253088 0.387406 -0.680568" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/IMU_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0253088 0.387406 -0.680568" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/IMU_1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="new_plate">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.147987" />
+      <inertia ixx="0.000399901" iyy="0.00079497" izz="0.0011924" ixy="1.00193e-11" iyz="4.77018e-12" ixz="-2.77999e-13" />
+    </inertial>
+    <visual>
+      <origin xyz="-4.97784e-10 -1.35634e-05 0.00499861" rpy="-5.55112e-17 2.77556e-17 -5.55112e-17" />
+      <geometry>
+        <mesh filename="meshes/new_plate.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-4.97784e-10 -1.35634e-05 0.00499861" rpy="-5.55112e-17 2.77556e-17 -5.55112e-17" />
+      <geometry>
+        <mesh filename="meshes/new_plate.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="PDB_Base">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.600011" />
+      <inertia ixx="0.00201105" iyy="0.00226453" izz="0.00348192" ixy="4.24384e-06" iyz="-1.358e-05" ixz="1.91911e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.00221125 0.000642397 -0.0302704" rpy="-1.38778e-17 1.15556e-32 8.46545e-16" />
+      <geometry>
+        <mesh filename="meshes/PDB_Base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.00221125 0.000642397 -0.0302704" rpy="-1.38778e-17 1.15556e-32 8.46545e-16" />
+      <geometry>
+        <mesh filename="meshes/PDB_Base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Component1633">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.00265164" />
+      <inertia ixx="6.58229e-08" iyy="6.58171e-08" izz="2.38268e-08" ixy="-8.2302e-10" iyz="1.3781e-09" ixz="1.39274e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0265458 0.0128042 -0.682019" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/Component1633.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0265458 0.0128042 -0.682019" rpy="6.76454e-05 -0.000551755 0.00224251" />
+      <geometry>
+        <mesh filename="meshes/Component1633.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Hip_pitch_left">
+    <inertial>
+      <origin xyz="-0.0392197 -0.0298818 -0.0658841" rpy="0 0 0" />
+      <mass value="1.09003" />
+      <inertia ixx="0.00157685" iyy="0.0019151" izz="0.00187211" ixy="1.06938e-06" iyz="1.14401e-06" ixz="-5.71842e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0248656 -0.0298357 -0.0671331" rpy="3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/Hip_pitch_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0248656 -0.0298357 -0.0671331" rpy="3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/Hip_pitch_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Hip_pitch_right">
+    <inertial>
+      <origin xyz="0.0391793 -0.0299067 -0.0658721" rpy="0 0 0" />
+      <mass value="1.09003" />
+      <inertia ixx="0.00157676" iyy="0.00190821" izz="0.00186522" ixy="1.07422e-06" iyz="1.09068e-06" ixz="5.6098e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0248656 -0.0298357 -0.0671331" rpy="3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/Hip_pitch_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0248656 -0.0298357 -0.0671331" rpy="3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/Hip_pitch_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Hip_spring_right">
+    <inertial>
+      <origin xyz="0.00997742 3.04756e-16 2.10321e-14" rpy="0 0 0" />
+      <mass value="0.0729837" />
+      <inertia ixx="0.000139605" iyy="7.04103e-05" izz="7.04103e-05" ixy="4.06576e-20" iyz="-5.85477e-15" ixz="8.67362e-19" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0924885 -1.11022e-18 0.0850115" rpy="-7.84397e-17 -2.36155e-16 5.8445e-17" />
+      <geometry>
+        <mesh filename="meshes/Hip_spring_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0924885 -1.11022e-18 0.0850115" rpy="-7.84397e-17 -2.36155e-16 5.8445e-17" />
+      <geometry>
+        <mesh filename="meshes/Hip_spring_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Hip_Spring_left">
+    <inertial>
+      <origin xyz="-0.00997742 3.31402e-16 2.27374e-14" rpy="0 0 0" />
+      <mass value="0.0729837" />
+      <inertia ixx="0.000139605" iyy="7.04103e-05" izz="7.04103e-05" ixy="-1.23667e-19" iyz="-5.85719e-15" ixz="-1.59378e-17" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0924885 1.55043e-15 0.0850115" rpy="-3.14159 -2.32693e-13 3.14159" />
+      <geometry>
+        <mesh filename="meshes/Hip_Spring_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0924885 1.55043e-15 0.0850115" rpy="-3.14159 -2.32693e-13 3.14159" />
+      <geometry>
+        <mesh filename="meshes/Hip_Spring_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="hip_pitch_bracket_left">
+    <inertial>
+      <origin xyz="-0.0659923 7.75261e-06 -0.0326157" rpy="0 0 0" />
+      <mass value="0.217478" />
+      <inertia ixx="0.000535383" iyy="0.00123692" izz="0.00122841" ixy="-1.23584e-07" iyz="-7.63212e-08" ixz="-6.03039e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.108784 1.87295e-14 0.085" rpy="-7.84397e-17 6.24267e-16 5.83868e-17" />
+      <geometry>
+        <mesh filename="meshes/hip_pitch_bracket_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.108784 1.87295e-14 0.085" rpy="-7.84397e-17 6.24267e-16 5.83868e-17" />
+      <geometry>
+        <mesh filename="meshes/hip_pitch_bracket_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="hip_pitch_bracket_right">
+    <inertial>
+      <origin xyz="0.0658083 7.75207e-06 -0.0329761" rpy="0 0 0" />
+      <mass value="0.217478" />
+      <inertia ixx="0.000535383" iyy="0.00123692" izz="0.00122841" ixy="1.23583e-07" iyz="-7.63211e-08" ixz="6.03039e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.1086 -4.9758e-10 0.0846395" rpy="-3.14159 -2.31833e-13 3.14159" />
+      <geometry>
+        <mesh filename="meshes/hip_pitch_bracket_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.1086 -4.9758e-10 0.0846395" rpy="-3.14159 -2.31833e-13 3.14159" />
+      <geometry>
+        <mesh filename="meshes/hip_pitch_bracket_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="hip_roll_acc_left">
+    <inertial>
+      <origin xyz="0.0202808 -0.0296394 -0.0614574" rpy="0 0 0" />
+      <mass value="0.610113" />
+      <inertia ixx="0.000950536" iyy="0.000636231" izz="0.000846748" ixy="2.29483e-06" iyz="-4.59712e-05" ixz="2.49427e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0200757 0.0268314 -0.0649648" rpy="-1.57088 0.523047 0.00220279" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_acc_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0200757 0.0268314 -0.0649648" rpy="-1.57088 0.523047 0.00220279" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_acc_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="hip_roll_acc_right">
+    <inertial>
+      <origin xyz="-0.0202808 -0.0296394 -0.0614574" rpy="0 0 0" />
+      <mass value="0.610113" />
+      <inertia ixx="0.000950536" iyy="0.000636232" izz="0.000846747" ixy="-2.29477e-06" iyz="-4.59705e-05" ixz="-2.49426e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0200757 0.0268314 -0.0649648" rpy="-1.57072 0.523047 3.13939" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_acc_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0200757 0.0268314 -0.0649648" rpy="-1.57072 0.523047 3.13939" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_acc_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="hip_roll_brackett_left">
+    <inertial>
+      <origin xyz="0.000117833 -0.0539654 -0.033299" rpy="0 0 0" />
+      <mass value="0.259395" />
+      <inertia ixx="0.00121166" iyy="0.000880967" izz="0.00098305" ixy="1.64412e-06" iyz="2.2568e-05" ixz="5.2469e-07" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0268711 -0.0467591 -0.592603" rpy="3.14152 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_brackett_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0268711 -0.0467591 -0.592603" rpy="3.14152 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/hip_roll_brackett_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Hip_roll_bracket_right">
+    <inertial>
+      <origin xyz="-0.000117833 -0.0539654 -0.033299" rpy="0 0 0" />
+      <mass value="0.259395" />
+      <inertia ixx="0.00121166" iyy="0.000880967" izz="0.00098305" ixy="-1.64412e-06" iyz="2.25679e-05" ixz="-5.24687e-07" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0268711 -0.0467591 -0.592603" rpy="6.88825e-05 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/Hip_roll_bracket_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0268711 -0.0467591 -0.592603" rpy="6.88825e-05 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/Hip_roll_bracket_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="knee_actuator_left">
+    <inertial>
+      <origin xyz="-0.0122682 0.000393203 -0.0968512" rpy="0 0 0" />
+      <mass value="1.03504" />
+      <inertia ixx="0.00143674" iyy="0.00177398" izz="0.0017188" ixy="-1.1498e-05" iyz="7.47922e-06" ixz="-6.1844e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0.00305379 1.32212e-07 -0.0974983" rpy="1.57012 0.610934 1.57265" />
+      <geometry>
+        <mesh filename="meshes/knee_actuator_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.00305379 1.32212e-07 -0.0974983" rpy="1.57012 0.610934 1.57265" />
+      <geometry>
+        <mesh filename="meshes/knee_actuator_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="knee_right">
+    <inertial>
+      <origin xyz="0.0122682 0.000393203 -0.0968512" rpy="0 0 0" />
+      <mass value="1.03504" />
+      <inertia ixx="0.00143674" iyy="0.00177398" izz="0.0017188" ixy="1.1498e-05" iyz="7.47923e-06" ixz="6.18441e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.00305379 1.32212e-07 -0.0974983" rpy="1.57147 0.610934 1.56894" />
+      <geometry>
+        <mesh filename="meshes/knee_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.00305379 1.32212e-07 -0.0974983" rpy="1.57147 0.610934 1.56894" />
+      <geometry>
+        <mesh filename="meshes/knee_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Knee_spring_right">
+    <inertial>
+      <origin xyz="0.00999997 2.24254e-05 5.51602e-06" rpy="0 0 0" />
+      <mass value="0.0739166" />
+      <inertia ixx="0.00013968" iyy="7.04565e-05" izz="7.04562e-05" ixy="1.55238e-07" iyz="8.56276e-11" ixz="3.81841e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0885998 -0.000198689 -4.88719e-05" rpy="-0.610934 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/Knee_spring_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0885998 -0.000198689 -4.88719e-05" rpy="-0.610934 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/Knee_spring_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Knee_spring_left">
+    <inertial>
+      <origin xyz="-0.00999997 2.24254e-05 5.51602e-06" rpy="0 0 0" />
+      <mass value="0.0739166" />
+      <inertia ixx="0.00013968" iyy="7.04565e-05" izz="7.04562e-05" ixy="-1.55238e-07" iyz="8.56276e-11" ixz="-3.81841e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0885998 -0.000198689 -4.88719e-05" rpy="-2.53066 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/Knee_spring_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0885998 -0.000198689 -4.88719e-05" rpy="-2.53066 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/Knee_spring_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="knee_brackett_left">
+    <inertial>
+      <origin xyz="-0.0642642 -0.000144662 -0.0526004" rpy="0 0 0" />
+      <mass value="0.261712" />
+      <inertia ixx="0.00107552" iyy="0.00175012" izz="0.00119681" ixy="-1.50873e-06" iyz="-9.79749e-08" ixz="-8.99133e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.10364 -0.000232478 -0.000917634" rpy="-6.88825e-05 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/knee_brackett_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.10364 -0.000232478 -0.000917634" rpy="-6.88825e-05 -0.000551602 0.00224255" />
+      <geometry>
+        <mesh filename="meshes/knee_brackett_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="knee_brackett_right">
+    <inertial>
+      <origin xyz="0.0642318 -0.000144518 -0.0526003" rpy="0 0 0" />
+      <mass value="0.261714" />
+      <inertia ixx="0.00107552" iyy="0.00175013" izz="0.00119682" ixy="1.5099e-06" iyz="-9.86946e-08" ixz="8.99151e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.103608 -0.000232406 -0.000917617" rpy="-3.14152 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/knee_brackett_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.103608 -0.000232406 -0.000917617" rpy="-3.14152 -0.000551602 3.13935" />
+      <geometry>
+        <mesh filename="meshes/knee_brackett_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Ankel_left">
+    <inertial>
+      <origin xyz="0.0266505 6.15295e-05 -0.0863289" rpy="0 0 0" />
+      <mass value="0.748539" />
+      <inertia ixx="0.000932337" iyy="0.000954897" izz="0.0008843" ixy="-1.33926e-06" iyz="4.05475e-07" ixz="4.3926e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0125485 2.2079e-05 -0.0879931" rpy="1.57024 6.88825e-05 1.57304" />
+      <geometry>
+        <mesh filename="meshes/Ankel_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0125485 2.2079e-05 -0.0879931" rpy="1.57024 6.88825e-05 1.57304" />
+      <geometry>
+        <mesh filename="meshes/Ankel_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Ankel_right">
+    <inertial>
+      <origin xyz="-0.0266506 6.15287e-05 -0.0863289" rpy="0 0 0" />
+      <mass value="0.748538" />
+      <inertia ixx="0.000932337" iyy="0.000954896" izz="0.000884299" ixy="1.33929e-06" iyz="4.05493e-07" ixz="-4.3926e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0125485 2.2079e-05 -0.0879931" rpy="1.57135 6.88825e-05 1.56855" />
+      <geometry>
+        <mesh filename="meshes/Ankel_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0125485 2.2079e-05 -0.0879931" rpy="1.57135 6.88825e-05 1.56855" />
+      <geometry>
+        <mesh filename="meshes/Ankel_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="foot_left">
+    <inertial>
+      <origin xyz="0.0257749 5.35522e-05 -0.0615233" rpy="0 0 0" />
+      <mass value="0.249738" />
+      <inertia ixx="0.000923742" iyy="0.000496212" izz="0.000906852" ixy="9.66246e-07" iyz="2.59012e-07" ixz="0.00010279" />
+    </inertial>
+    <visual>
+      <origin xyz="0.267401 0.000600918 0.018412" rpy="-3.14152 0.000551602 -3.13935" />
+      <geometry>
+        <mesh filename="meshes/foot_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.267401 0.000600918 0.018412" rpy="-3.14152 0.000551602 -3.13935" />
+      <geometry>
+        <mesh filename="meshes/foot_left.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Foot_right">
+    <inertial>
+      <origin xyz="-0.0257643 8.41834e-05 -0.0615645" rpy="0 0 0" />
+      <mass value="0.249739" />
+      <inertia ixx="0.000924229" iyy="0.00049666" izz="0.000906817" ixy="-9.10925e-07" iyz="4.38891e-07" ixz="-0.000102801" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.267401 0.000600918 0.018412" rpy="-6.88825e-05 0.000551602 -0.00224255" />
+      <geometry>
+        <mesh filename="meshes/Foot_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.267401 0.000600918 0.018412" rpy="-6.88825e-05 0.000551602 -0.00224255" />
+      <geometry>
+        <mesh filename="meshes/Foot_right.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="Rigid_55_IMU_1" type="fixed">
+    <parent link="base_link" />
+    <child link="IMU_1" />
+    <origin xyz="-0.0257074 -0.0124761 0.680562" rpy="0 0 0" />
+  </joint>
+  <joint name="fixed_new_plate_to_base" type="fixed">
+    <parent link="base_link" />
+    <child link="new_plate" />
+    <origin xyz="-0.0179452 -0.00379546 0.694157" rpy="0 0 0" />
+  </joint>
+  <joint name="fixed_PDB_Base_to_base" type="fixed">
+    <parent link="base_link" />
+    <child link="PDB_Base" />
+    <origin xyz="-0.0201565 -0.00445142 0.729426" rpy="0 0 0" />
+  </joint>
+  <joint name="fixed_Component1633_to_base" type="fixed">
+    <parent link="base_link" />
+    <child link="Component1633" />
+    <origin xyz="-0.0261457 0.00490425 0.68199" rpy="0 0 0" />
+  </joint>
+  <joint name="Rigid_54_Hip_pitch_left" type="fixed">
+    <parent link="new_plate" />
+    <child link="Hip_pitch_left" />
+    <origin xyz="-0.0710316 0.0299586 -0.00500139" rpy="0 0 0" />
+  </joint>
+  <joint name="Rigid_56_Hip_pitch_right" type="fixed">
+    <parent link="new_plate" />
+    <child link="Hip_pitch_right" />
+    <origin xyz="0.0710316 0.0299586 -0.00500139" rpy="0 0 0" />
+  </joint>
+  <joint name="Revolute_11_Hip_spring_right" type="revolute">
+    <parent link="Hip_pitch_left" />
+    <child link="Hip_spring_right" />
+    <origin xyz="0.026775 -0.0301827 -0.0673646" rpy="0 0 0" />
+    <axis xyz="1 -1.01239e-15 -4.30953e-16" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_2_Hip_Spring_left" type="revolute">
+    <parent link="Hip_pitch_right" />
+    <child link="Hip_Spring_left" />
+    <origin xyz="-0.026775 -0.0301827 -0.0673646" rpy="0 0 0" />
+    <axis xyz="-1 -9.00407e-16 2.32027e-13" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_12_hip_pitch_bracket_left" type="revolute">
+    <parent link="Hip_spring_right" />
+    <child link="hip_pitch_bracket_left" />
+    <origin xyz="0.0165 1.11022e-18 0" rpy="0 0 0" />
+    <axis xyz="1 5.8445e-17 -6.24267e-16" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_3_hip_pitch_bracket_right" type="revolute">
+    <parent link="Hip_Spring_left" />
+    <child link="hip_pitch_bracket_right" />
+    <origin xyz="-0.0165 -5.55112e-19 3.62377e-15" rpy="0 0 0" />
+    <axis xyz="1 -1.70861e-16 -2.31833e-13" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Rigid_46_hip_roll_acc_left" type="fixed">
+    <parent link="hip_pitch_bracket_left" />
+    <child link="hip_roll_acc_left" />
+    <origin xyz="-0.088884 0.0175223 -0.0708767" rpy="0 0 0" />
+  </joint>
+  <joint name="Rigid_45_hip_roll_acc_right" type="fixed">
+    <parent link="hip_pitch_bracket_right" />
+    <child link="hip_roll_acc_right" />
+    <origin xyz="0.0887 0.0174029 -0.0707516" rpy="0 0 0" />
+  </joint>
+  <joint name="Revolute_14_hip_roll_brackett_left" type="revolute">
+    <parent link="hip_roll_acc_left" />
+    <child link="hip_roll_brackett_left" />
+    <origin xyz="0.0200757 0.0268314 -0.0649648" rpy="0 0 0" />
+    <axis xyz="-0.00224251 0.999997 -6.88825e-05" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_6_Hip_roll_bracket_right" type="revolute">
+    <parent link="hip_roll_acc_right" />
+    <child link="Hip_roll_bracket_right" />
+    <origin xyz="-0.0200757 0.0268314 -0.0649648" rpy="0 0 0" />
+    <axis xyz="0.00224251 0.999997 -6.88825e-05" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Rigid_49_knee_actuator_left" type="fixed">
+    <parent link="hip_roll_brackett_left" />
+    <child link="knee_actuator_left" />
+    <origin xyz="-0.000277507 -0.0386682 -0.139307" rpy="0 0 0" />
+  </joint>
+  <joint name="Rigid_48_knee_right" type="fixed">
+    <parent link="Hip_roll_bracket_right" />
+    <child link="knee_right" />
+    <origin xyz="0.000277507 -0.0386682 -0.139309" rpy="0 0 0" />
+  </joint>
+  <joint name="Revolute_16_Knee_spring_right" type="revolute">
+    <parent link="knee_actuator_left" />
+    <child link="Knee_spring_right" />
+    <origin xyz="0.054694 0.000125384 -0.0970528" rpy="0 0 0" />
+    <axis xyz="0.999997 0.00224254 0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_7_Knee_spring_left" type="revolute">
+    <parent link="knee_right" />
+    <child link="Knee_spring_left" />
+    <origin xyz="-0.054694 0.000125384 -0.0970528" rpy="0 0 0" />
+    <axis xyz="-0.999997 0.00224254 0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_17_knee_brackett_left" type="revolute">
+    <parent link="Knee_spring_right" />
+    <child link="knee_brackett_left" />
+    <origin xyz="0.015 3.36382e-05 8.27402e-06" rpy="0 0 0" />
+    <axis xyz="0.999997 0.00224254 0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_8_knee_brackett_right" type="revolute">
+    <parent link="Knee_spring_left" />
+    <child link="knee_brackett_right" />
+    <origin xyz="-0.015 3.36382e-05 8.27402e-06" rpy="0 0 0" />
+    <axis xyz="-0.999997 0.00224254 0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Rigid_51_Ankel_left" type="fixed">
+    <parent link="knee_brackett_left" />
+    <child link="Ankel_left" />
+    <origin xyz="-0.0695134 -0.000168452 -0.182443" rpy="0 0 0" />
+  </joint>
+  <joint name="Rigid_50_Ankel_right" type="fixed">
+    <parent link="knee_brackett_right" />
+    <child link="Ankel_right" />
+    <origin xyz="0.0694814 -0.000168381 -0.182443" rpy="0 0 0" />
+  </joint>
+  <joint name="Revolute_19_foot_left" type="revolute">
+    <parent link="Ankel_left" />
+    <child link="foot_left" />
+    <origin xyz="-0.0384513 -9.22907e-05 -0.0880212" rpy="0 0 0" />
+    <axis xyz="-0.999997 -0.00224254 -0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+  <joint name="Revolute_10_Foot_right" type="revolute">
+    <parent link="Ankel_right" />
+    <child link="Foot_right" />
+    <origin xyz="0.0384513 -9.22907e-05 -0.0880212" rpy="0 0 0" />
+    <axis xyz="0.999997 -0.00224254 -0.000551602" />
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="20" />
+  </joint>
+</robot>

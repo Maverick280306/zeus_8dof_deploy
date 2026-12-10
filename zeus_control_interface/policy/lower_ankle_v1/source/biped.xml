@@ -1,0 +1,192 @@
+<mujoco model="lower_4dec">
+  <compiler angle="radian" meshdir="../meshes" autolimits="true" />
+  <option timestep="0.001" integrator="implicitfast" />
+  <default>
+    <geom contype="0" conaffinity="0" group="1" density="0" />
+  </default>
+  <asset>
+    <mesh name="base_link" content_type="model/stl" file="base_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="IMU_1" content_type="model/stl" file="IMU_1.stl" scale="0.001 0.001 0.001" />
+    <mesh name="new_plate" content_type="model/stl" file="new_plate.stl" scale="0.001 0.001 0.001" />
+    <mesh name="PDB_Base" content_type="model/stl" file="PDB_Base.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Component1633" content_type="model/stl" file="Component1633.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_pitch_left_part1" content_type="model/stl" file="Hip_pitch_left_part1.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_pitch_left_part2" content_type="model/stl" file="Hip_pitch_left_part2.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_pitch_right_part1" content_type="model/stl" file="Hip_pitch_right_part1.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_pitch_right_part2" content_type="model/stl" file="Hip_pitch_right_part2.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_spring_right" content_type="model/stl" file="Hip_spring_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_Spring_left" content_type="model/stl" file="Hip_Spring_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="hip_pitch_bracket_left" content_type="model/stl" file="hip_pitch_bracket_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="hip_pitch_bracket_right" content_type="model/stl" file="hip_pitch_bracket_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="hip_roll_acc_left" content_type="model/stl" file="hip_roll_acc_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="hip_roll_acc_right" content_type="model/stl" file="hip_roll_acc_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="hip_roll_brackett_left" content_type="model/stl" file="hip_roll_brackett_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Hip_roll_bracket_right" content_type="model/stl" file="Hip_roll_bracket_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_actuator_left_part1" content_type="model/stl" file="knee_actuator_left_part1.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_actuator_left_part2" content_type="model/stl" file="knee_actuator_left_part2.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_right_part1" content_type="model/stl" file="knee_right_part1.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_right_part2" content_type="model/stl" file="knee_right_part2.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Knee_spring_right" content_type="model/stl" file="Knee_spring_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Knee_spring_left" content_type="model/stl" file="Knee_spring_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_brackett_left" content_type="model/stl" file="knee_brackett_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="knee_brackett_right" content_type="model/stl" file="knee_brackett_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Ankel_left" content_type="model/stl" file="Ankel_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Ankel_right" content_type="model/stl" file="Ankel_right.stl" scale="0.001 0.001 0.001" />
+    <mesh name="foot_left" content_type="model/stl" file="foot_left.stl" scale="0.001 0.001 0.001" />
+    <mesh name="Foot_right" content_type="model/stl" file="Foot_right.stl" scale="0.001 0.001 0.001" />
+  </asset>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05" contype="1" conaffinity="1" group="0" rgba="0.75 0.75 0.75 1" friction="1.0 0.005 0.0001" />
+    <light pos="0 0 3" dir="0 0 -1" directional="true" />
+    <body name="base_link" pos="0 0 0.7346731" quat="1 0 0 0">
+      <freejoint name="root" />
+      <inertial pos="-0.00148782 -0.01971088 0.144402" quat="0.4146142 0.3657743 -0.541216 0.6335528" mass="0.283926" diaginertia="0.00144335 0.00140485 0.000691294" />
+      <geom pos="0.00394804 -0.01848786 -0.621822" quat="0.7078989 -0.0001709127 -0.0002191826 -0.7063132" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="base_link" />
+      <body name="IMU_1" pos="-0.00845654 0.0076595 0.05877099" quat="0.7071068 0 0 -0.7071068">
+        <inertial pos="0.010137 0.00891672 0.000831206" quat="-0.000716371 0.706911 0.000668046 0.707301" mass="0.00700317" diaginertia="6.49721e-07 3.63359e-07 2.8954e-07" />
+        <geom pos="0.0253088 0.387406 -0.680568" quat="0.999999 3.4132e-05 -0.000275839 0.00112126" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="IMU_1" />
+        <site name="imu" pos="0 0 0" size="0.01" />
+      </body>
+      <body name="new_plate" pos="0.0002241 -0.0001027 0.07236599" quat="0.7071068 0 0 -0.7071068">
+        <inertial pos="0 0 0" quat="1.321e-08 0.707107 -4.72288e-09 0.707107" mass="0.147987" diaginertia="0.0011924 0.00079497 0.000399901" />
+        <geom pos="-4.97784e-10 -1.35634e-05 0.00499861" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="new_plate" />
+        <body name="Hip_pitch_left" pos="-0.0710316 0.0299586 -0.00500139">
+          <inertial pos="-0.0392197 -0.0298818 -0.0658841" quat="0.536965 0.459139 0.444211 0.550942" mass="1.09003" diaginertia="0.00191513 0.00188277 0.00156616" />
+          <geom name="Hip_pitch_left_vis0" pos="-0.0248656 -0.0298357 -0.0671331" quat="9.38184e-07 0.707105 -9.38187e-07 0.707108" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_pitch_left_part1" />
+          <geom name="Hip_pitch_left_vis1" pos="-0.0248656 -0.0298357 -0.0671331" quat="9.38184e-07 0.707105 -9.38187e-07 0.707108" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_pitch_left_part2" />
+          <body name="Hip_spring_right" pos="0.026775 -0.0301827 -0.0673646">
+            <inertial pos="0.00997742 0 2.10321e-14" quat="0.92388 -0.382683 0 0" mass="0.0729837" diaginertia="0.000139605 7.04103e-05 7.04103e-05" />
+            <joint name="L_hip_pitch_joint" axis="1 0 0" range="-0.7853982 0.7853982" limited="true" armature="1.1045" damping="0.5" frictionloss="0.05" actuatorfrcrange="-188 188" />
+            <geom pos="-0.0924885 0 0.0850115" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_spring_right" />
+            <body name="hip_pitch_bracket_left" pos="0.0165 0 0">
+              <inertial pos="-0.0659923 7.75261e-06 -0.0326157" quat="0.526157 0.473201 0.48276 0.515928" mass="0.217478" diaginertia="0.00123692 0.00123362 0.000530175" />
+              <joint name="L_hip_pitch_spring_joint" axis="1 0 0" range="-0.0296706 0.0296706" limited="true" solreflimit="0.004 1" stiffness="3437.7468" springref="0" damping="2.0" armature="0.0002" />
+              <geom pos="-0.108784 0 0.085" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="hip_pitch_bracket_left" />
+              <body name="hip_roll_acc_left" pos="-0.088884 0.0175223 -0.0708767">
+                <inertial pos="0.0202808 -0.0296394 -0.0614574" quat="0.630596 0.776029 -0.00543533 0.00989914" mass="0.610113" diaginertia="0.000950601 0.000856308 0.000626607" />
+                <geom pos="0.0200757 0.0268314 -0.0649648" quat="0.682833 -0.683293 0.182064 0.183584" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="hip_roll_acc_left" />
+                <body name="hip_roll_brackett_left" pos="0.0200757 0.0268314 -0.0649648">
+                  <inertial pos="0.000117833 -0.0539654 -0.033299" quat="0.776724 0.629834 0.000536673 0.00288833" mass="0.259395" diaginertia="0.00121167 0.000987813 0.000876194" />
+                  <joint name="L_hip_roll_joint" axis="0.00224251 -0.999997 6.88825e-05" range="-0.7853982 0.7853982" limited="true" armature="0.1508" damping="0.5" frictionloss="0.05" actuatorfrcrange="-43.68 43.68" />
+                  <geom pos="-0.0268711 -0.0467591 -0.592603" quat="3.60175e-05 0.999999 0.00112126 0.000275842" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="hip_roll_brackett_left" />
+                  <body name="knee_actuator_left" pos="-0.000277507 -0.0386682 -0.139307">
+                    <inertial pos="-0.0122682 0.000393203 -0.0968512" quat="0.460841 0.519217 0.46896 0.546" mass="1.03504" diaginertia="0.00177542 0.00171788 0.00143622" />
+                    <geom name="knee_actuator_left_vis0" pos="0.00305379 1.32212e-07 -0.0974983" quat="0.62703 0.325691 0.627414 0.327277" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_actuator_left_part1" />
+                    <geom name="knee_actuator_left_vis1" pos="0.00305379 1.32212e-07 -0.0974983" quat="0.62703 0.325691 0.627414 0.327277" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_actuator_left_part2" />
+                    <body name="Knee_spring_right" pos="0.054694 0.000125384 -0.0970528">
+                      <inertial pos="0.00999997 2.24254e-05 5.51602e-06" quat="0.707078 0.707135 0.000597879 0.000987856" mass="0.0739166" diaginertia="0.00013968 7.04562e-05 7.04562e-05" />
+                      <joint name="L_knee_pitch_joint" axis="0.999997 0.00224254 0.000551602" range="-1.745329 0.08726646" limited="true" armature="1.1045" damping="0.5" frictionloss="0.05" actuatorfrcrange="-188 188" />
+                      <geom pos="-0.0885998 -0.000198689 -4.88719e-05" quat="0.953706 -0.300738 -0.000600244 0.000986423" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Knee_spring_right" />
+                      <body name="knee_brackett_left" pos="0.015 3.36382e-05 8.27402e-06">
+                        <inertial pos="-0.0642642 -0.000144662 -0.0526004" quat="0.605389 0.363832 0.36454 0.606829" mass="0.261712" diaginertia="0.00175012 0.00124462 0.00102771" />
+                        <joint name="L_knee_pitch_spring_joint" axis="0.999997 0.00224254 0.000551602" range="-0.0296706 0.0296706" limited="true" solreflimit="0.004 1" stiffness="3437.7468" springref="0" damping="2.0" armature="0.0002" />
+                        <geom pos="-0.10364 -0.000232478 -0.000917634" quat="0.999999 -3.4132e-05 -0.000275839 0.00112127" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_brackett_left" />
+                        <body name="Ankel_left" pos="-0.0695134 -0.000168452 -0.182443">
+                          <inertial pos="0.0266505 6.15295e-05 -0.0863289" quat="0.957083 0.0379678 -0.261778 -0.118422" mass="0.748539" diaginertia="0.000958623 0.000954668 0.000858244" />
+                          <geom pos="0.0125485 2.2079e-05 -0.0879931" quat="0.499595 0.499283 0.500439 0.500683" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Ankel_left" />
+                          <body name="foot_left" pos="-0.0384513 -9.22907e-05 -0.0880212">
+                            <inertial pos="0.0257749 5.35522e-05 -0.0615233" quat="0.658424 0.658955 -0.256405 0.2579" mass="0.249738" diaginertia="0.00101843 0.000812161 0.00049621" />
+                            <joint name="L_ankle_pitch_joint" axis="0.999997 0.00224254 0.000551602" range="-0.4363323 0.4363323" limited="true" armature="0.0502" damping="0.2" frictionloss="0.05" actuatorfrcrange="-25.2 25.2" />
+                            <geom pos="0.267401 0.000600918 0.018412" quat="0.000275842 -0.00112132 0.999999 -3.60175e-05" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="foot_left" />
+                            <geom name="L_foot_1_box" type="box" pos="0.03279432 6.727981e-05 -0.0800159" size="0.04799087 0.1051072 0.009999999" contype="1" conaffinity="1" group="0" condim="3" friction="1.0 0.005 0.0001" rgba="0.2 0.6 0.9 0.4" />
+                            <site name="L_foot_1_sole" type="box" pos="0.03279432 6.727981e-05 -0.08501589" size="0.04847077 0.1061583 0.005499999" />
+                          </body>
+                          <geom type="mesh" mesh="Ankel_left" contype="2" conaffinity="4" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="0.0125485 2.2079e-05 -0.0879931" quat="0.499595 0.499283 0.500439 0.500683" />
+                        </body>
+                        <geom type="mesh" mesh="knee_brackett_left" contype="2" conaffinity="4" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="-0.10364 -0.000232478 -0.000917634" quat="0.999999 -3.4132e-05 -0.000275839 0.00112127" />
+                      </body>
+                    </body>
+                    <geom type="mesh" mesh="knee_actuator_left_part1" contype="2" conaffinity="4" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="0.00305379 1.32212e-07 -0.0974983" quat="0.62703 0.325691 0.627414 0.327277" />
+                    <geom type="mesh" mesh="knee_actuator_left_part2" contype="2" conaffinity="4" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="0.00305379 1.32212e-07 -0.0974983" quat="0.62703 0.325691 0.627414 0.327277" />
+                  </body>
+                  <geom type="mesh" mesh="hip_roll_brackett_left" contype="2" conaffinity="4" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="-0.0268711 -0.0467591 -0.592603" quat="3.60175e-05 0.999999 0.00112126 0.000275842" />
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="Hip_pitch_right" pos="0.0710316 0.0299586 -0.00500139">
+          <inertial pos="0.0391793 -0.0299067 -0.0658721" quat="0.443346 0.555221 0.53285 0.459614" mass="1.09003" diaginertia="0.00190826 0.0018757 0.00156623" />
+          <geom name="Hip_pitch_right_vis0" pos="0.0248656 -0.0298357 -0.0671331" quat="9.38184e-07 0.707105 -9.38187e-07 0.707108" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_pitch_right_part1" />
+          <geom name="Hip_pitch_right_vis1" pos="0.0248656 -0.0298357 -0.0671331" quat="9.38184e-07 0.707105 -9.38187e-07 0.707108" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_pitch_right_part2" />
+          <body name="Hip_Spring_left" pos="-0.026775 -0.0301827 -0.0673646">
+            <inertial pos="-0.00997742 0 2.27374e-14" quat="0.92388 -0.382683 0 0" mass="0.0729837" diaginertia="0.000139605 7.04103e-05 7.04103e-05" />
+            <joint name="R_hip_pitch_joint" axis="1 0 0" range="-0.7853982 0.7853982" limited="true" armature="1.1045" damping="0.5" frictionloss="0.05" actuatorfrcrange="-188 188" />
+            <geom pos="0.0924885 0 0.0850115" quat="1.87673e-12 -1.32679e-06 -1 1.32679e-06" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_Spring_left" />
+            <body name="hip_pitch_bracket_right" pos="-0.0165 0 0">
+              <inertial pos="0.0658083 7.75207e-06 -0.0329761" quat="0.48276 0.515928 0.526157 0.473201" mass="0.217478" diaginertia="0.00123692 0.00123362 0.000530175" />
+              <joint name="R_hip_pitch_spring_joint" axis="1 0 0" range="-0.0296706 0.0296706" limited="true" solreflimit="0.004 1" stiffness="3437.7468" springref="0" damping="2.0" armature="0.0002" />
+              <geom pos="0.1086 -4.9758e-10 0.0846395" quat="1.87633e-12 -1.32679e-06 -1 1.32679e-06" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="hip_pitch_bracket_right" />
+              <body name="hip_roll_acc_right" pos="0.0887 0.0174029 -0.0707516">
+                <inertial pos="-0.0202808 -0.0296394 -0.0614574" quat="0.630596 0.776029 0.0054353 -0.00989901" mass="0.610113" diaginertia="0.000950601 0.000856307 0.000626608" />
+                <geom pos="-0.0200757 0.0268314 -0.0649648" quat="-0.182065 -0.183583 -0.682835 0.68329" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="hip_roll_acc_right" />
+                <body name="Hip_roll_bracket_right" pos="-0.0200757 0.0268314 -0.0649648">
+                  <inertial pos="-0.000117833 -0.0539654 -0.033299" quat="0.776724 0.629834 -0.000536679 -0.00288832" mass="0.259395" diaginertia="0.00121167 0.000987813 0.000876194" />
+                  <joint name="R_hip_roll_joint" axis="0.00224251 0.999997 -6.88825e-05" range="-0.7853982 0.7853982" limited="true" armature="0.1508" damping="0.5" frictionloss="0.05" actuatorfrcrange="-43.68 43.68" />
+                  <geom pos="0.0268711 -0.0467591 -0.592603" quat="0.00112132 0.000275839 3.4132e-05 0.999999" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Hip_roll_bracket_right" />
+                  <body name="knee_right" pos="0.000277507 -0.0386682 -0.139309">
+                    <inertial pos="0.0122682 0.000393203 -0.0968512" quat="0.46896 0.546 0.460841 0.519217" mass="1.03504" diaginertia="0.00177542 0.00171788 0.00143622" />
+                    <geom name="knee_right_vis0" pos="-0.00305379 1.32212e-07 -0.0974983" quat="0.627415 0.327277 0.627029 0.325691" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_right_part1" />
+                    <geom name="knee_right_vis1" pos="-0.00305379 1.32212e-07 -0.0974983" quat="0.627415 0.327277 0.627029 0.325691" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_right_part2" />
+                    <body name="Knee_spring_left" pos="-0.054694 0.000125384 -0.0970528">
+                      <inertial pos="-0.00999997 2.24254e-05 5.51602e-06" quat="0.707078 0.707135 -0.000597879 -0.000987856" mass="0.0739166" diaginertia="0.00013968 7.04562e-05 7.04562e-05" />
+                      <joint name="R_knee_pitch_joint" axis="0.999997 -0.00224254 -0.000551602" range="-1.745329 0.08726646" limited="true" armature="1.1045" damping="0.5" frictionloss="0.05" actuatorfrcrange="-188 188" />
+                      <geom pos="0.0885998 -0.000198689 -4.88719e-05" quat="0.000600259 -0.000986473 -0.953706 0.300737" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Knee_spring_left" />
+                      <body name="knee_brackett_right" pos="-0.015 3.36382e-05 8.27402e-06">
+                        <inertial pos="0.0642318 -0.000144518 -0.0526003" quat="0.364545 0.606827 0.605386 0.363836" mass="0.261714" diaginertia="0.00175013 0.00124463 0.00102771" />
+                        <joint name="R_knee_pitch_spring_joint" axis="0.999997 -0.00224254 -0.000551602" range="-0.0296706 0.0296706" limited="true" solreflimit="0.004 1" stiffness="3437.7468" springref="0" damping="2.0" armature="0.0002" />
+                        <geom pos="0.103608 -0.000232406 -0.000917617" quat="0.000275842 -0.00112132 -0.999999 3.60175e-05" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="knee_brackett_right" />
+                        <body name="Ankel_right" pos="0.0694814 -0.000168381 -0.182443">
+                          <inertial pos="-0.0266506 6.15287e-05 -0.0863289" quat="0.957086 0.0379624 0.261776 0.118403" mass="0.748538" diaginertia="0.000958622 0.000954667 0.000858243" />
+                          <geom pos="-0.0125485 2.2079e-05 -0.0879931" quat="0.50044 0.500683 0.499594 0.499283" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Ankel_right" />
+                          <body name="Foot_right" pos="0.0384513 -9.22907e-05 -0.0880212">
+                            <inertial pos="-0.0257643 8.41834e-05 -0.0615645" quat="0.658783 0.658919 0.256009 -0.257469" mass="0.249739" diaginertia="0.00101869 0.000812354 0.000496658" />
+                            <joint name="R_ankle_pitch_joint" axis="0.999997 -0.00224254 -0.000551602" range="-0.4363323 0.4363323" limited="true" armature="0.0502" damping="0.2" frictionloss="0.05" actuatorfrcrange="-25.2 25.2" />
+                            <geom pos="-0.267401 0.000600918 0.018412" quat="0.999999 -3.4132e-05 0.000275839 -0.00112127" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Foot_right" />
+                            <geom name="R_foot_1_box" type="box" pos="-0.03277831 0.0001137877 -0.08504359" size="0.04800134 0.1051526 0.005095236" contype="1" conaffinity="1" group="0" condim="3" friction="1.0 0.005 0.0001" rgba="0.2 0.6 0.9 0.4" />
+                            <site name="R_foot_1_sole" type="box" pos="-0.03277831 0.0001137877 -0.08759121" size="0.04848135 0.1062041 0.00280238" />
+                          </body>
+                          <geom type="mesh" mesh="Ankel_right" contype="4" conaffinity="2" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="-0.0125485 2.2079e-05 -0.0879931" quat="0.50044 0.500683 0.499594 0.499283" />
+                        </body>
+                        <geom type="mesh" mesh="knee_brackett_right" contype="4" conaffinity="2" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="0.103608 -0.000232406 -0.000917617" quat="0.000275842 -0.00112132 -0.999999 3.60175e-05" />
+                      </body>
+                    </body>
+                    <geom type="mesh" mesh="knee_right_part1" contype="4" conaffinity="2" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="-0.00305379 1.32212e-07 -0.0974983" quat="0.627415 0.327277 0.627029 0.325691" />
+                    <geom type="mesh" mesh="knee_right_part2" contype="4" conaffinity="2" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="-0.00305379 1.32212e-07 -0.0974983" quat="0.627415 0.327277 0.627029 0.325691" />
+                  </body>
+                  <geom type="mesh" mesh="Hip_roll_bracket_right" contype="4" conaffinity="2" group="3" condim="3" margin="0.002" rgba="1 0.3 0.3 0.25" pos="0.0268711 -0.0467591 -0.592603" quat="0.00112132 0.000275839 3.4132e-05 0.999999" />
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="PDB_Base" pos="-0.00043186 0.0021086 0.107635" quat="0.7071068 0 0 -0.7071068">
+        <inertial pos="0 0 0" quat="0.00230019 0.711688 -0.0100717 0.70242" mass="0.600011" diaginertia="0.00348232 0.00226446 0.00201072" />
+        <geom pos="0.00221125 0.000642397 -0.0302704" quat="1 0 0 0" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="PDB_Base" />
+      </body>
+      <body name="Component1633" pos="0.00892381 0.0080978 0.06019899" quat="0.7071068 0 0 -0.7071068">
+        <inertial pos="0 0 0" quat="0.924035 0.02186 -0.00921136 -0.381571" mass="0.00265164" diaginertia="6.6643e-08 6.509e-08 2.37338e-08" />
+        <geom pos="0.0265458 0.0128042 -0.682019" quat="0.999999 3.4132e-05 -0.000275839 0.00112126" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="Component1633" />
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="L_hip_pitch_joint" joint="L_hip_pitch_joint" gear="1" ctrlrange="-188 188" />
+    <motor name="L_hip_roll_joint" joint="L_hip_roll_joint" gear="1" ctrlrange="-43.68 43.68" />
+    <motor name="L_knee_pitch_joint" joint="L_knee_pitch_joint" gear="1" ctrlrange="-188 188" />
+    <motor name="L_ankle_pitch_joint" joint="L_ankle_pitch_joint" gear="1" ctrlrange="-25.2 25.2" />
+    <motor name="R_hip_pitch_joint" joint="R_hip_pitch_joint" gear="1" ctrlrange="-188 188" />
+    <motor name="R_hip_roll_joint" joint="R_hip_roll_joint" gear="1" ctrlrange="-43.68 43.68" />
+    <motor name="R_knee_pitch_joint" joint="R_knee_pitch_joint" gear="1" ctrlrange="-188 188" />
+    <motor name="R_ankle_pitch_joint" joint="R_ankle_pitch_joint" gear="1" ctrlrange="-25.2 25.2" />
+  </actuator>
+  <sensor>
+    <gyro name="imu_gyro" site="imu" />
+    <accelerometer name="imu_acc" site="imu" />
+    <framequat name="imu_quat" objtype="site" objname="imu" />
+    <framelinvel name="imu_linvel" objtype="site" objname="imu" />
+    <touch name="L_foot_1_touch" site="L_foot_1_sole" />
+    <touch name="R_foot_1_touch" site="R_foot_1_sole" />
+  </sensor>
+</mujoco>

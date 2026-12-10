@@ -349,23 +349,18 @@ ros2 launch zeus_bringup walk.launch.py enable:=true
 ros2 launch zeus_bringup walk.launch.py enable:=true hold:=false
 #     Or from the GUI, with any policy:=rl launch: GAIT HOLD arms into the hold
 #     and GAIT WALK plays the stored gait - zero residual, NONE of the policy's
-#     start checks (feet, roll, pose), from the hold or straight from idle.
-#     It stops at 20 deg of torso tilt (gait_tilt_stop_deg) - the IMU's OWN
-#     tilt since 2026-12-05 (gyro + accelerometer, zeus_link/tilt.py ImuTilt),
-#     not the estimator's; foot switches and spring encoders play no part - a
-#     jammed joint, or STOP; it refuses only if the IMU is faulted or reads no
-#     gravity.
-#     WHICH gait it walks is the firmware's: since 2026-12-04 stm32_zeuss
-#     builds the mechanical lead's hard-coded gait by default (NEXUS_GAIT=
-#     hardcoded; since 2026-12-05 the 4 Dec workbook, 0.828 s stride, for the
-#     Lower_4Dec model). Steps 5-6 need firmware built with
-#     NEXUS_GAIT=rl - on the hard-coded build the policy refuses to enable.
+#     start checks (feet, roll, pose), from its own hold or straight from idle.
+#     Its stops are a jammed joint and STOP; the 20 deg tilt stop is off by
+#     default since 2026-12-05 (-p gait_tilt_stop_deg:=20.0 puts it back).
+#     The stored gait is the mechanical lead's hard-coded gait (the 4 Dec
+#     workbook, 0.828 s stride, for the Lower_4Dec model).
 
-# 5. The policy, holding: arms into the hold and stays at the start pose.
+# 5. The policy, lower_ankle_v1, holding: arms the board in POLICY MODE
+#    (protocol v13), ramps to the policy's standing pose and stays there.
 ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true release:=false
 
-# 5b. The policy, sending zero: releases into the gait - which WALKS the
-#     stored gait - and only logs the residual it would have sent.
+# 5b. The policy, sending zero: releases - in policy mode zero is the standing
+#     pose, so the robot STANDS - and only logs the targets it would have sent.
 ros2 launch zeus_bringup walk.launch.py policy:=rl enable:=true
 
 # 6. The policy, live.
@@ -620,9 +615,11 @@ gains there — a stiff position loop fights the spring.
 ## Where the RL policy goes
 
 **`zeus_control_interface/zeus_control_interface/rl_policy_node.py`** runs the
-trained `z1_softland_tol05` policy, and is what `walk.launch.py policy:=rl`
-starts. See
-[zeus_control_interface/README.md](zeus_control_interface/README.md).
+trained `lower_ankle_v1` policy (the software team's, 2026-12-07, on the
+Lower_4Dec model) in the board's policy mode, and the hard-coded gait beside
+it. It is what `walk.launch.py policy:=rl` starts. See
+[zeus_control_interface/README.md](zeus_control_interface/README.md) and
+[docs/POLICY_CHANGES.md](docs/POLICY_CHANGES.md).
 
 ---
 

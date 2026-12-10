@@ -26,6 +26,11 @@ TWO_PI = 2.0 * math.pi
 # in safety.h). Mirrored here only to WARN - the board stays the authority.
 RESIDUAL_LIMIT_TURNS = 0.1
 RESIDUAL_LIMIT_RAD = RESIDUAL_LIMIT_TURNS * TWO_PI
+# Policy mode (protocol v13): the residual is the policy's absolute target
+# minus its standing pose, bounded by the board's policy envelope; this is
+# safety.h's SAFETY_MAX_POLICY_RESIDUAL_TURNS, set just beyond that envelope.
+POLICY_RESIDUAL_LIMIT_TURNS = 0.35
+POLICY_RESIDUAL_LIMIT_RAD = POLICY_RESIDUAL_LIMIT_TURNS * TWO_PI
 
 # --------------------------------------------------------------------------
 # Every field of zeus_msgs/NexusState except the header, as
@@ -108,12 +113,14 @@ def fill_state_msg(msg, pkt) -> None:
             setattr(msg, name, np.asarray(value, dtype=_NUMPY[ros_type]))
 
 
-def residual_rad_to_turns(values: Sequence[float]) -> Tuple[List[float], List[int]]:
+def residual_rad_to_turns(values: Sequence[float],
+                          limit_turns: float = RESIDUAL_LIMIT_TURNS) -> Tuple[List[float], List[int]]:
     """
     Convert a residual from radians to the turns the STM32 takes.
 
     Returns (turns, over) where `over` lists the joint indices whose residual
-    exceeds what the board will accept. Those are still returned, not clipped:
+    exceeds what the board will accept - limit_turns, which is
+    POLICY_RESIDUAL_LIMIT_TURNS for a policy-mode command. Those are still returned, not clipped:
     silently clipping a policy's output hides the bug that produced it, and the
     STM32 is the one place the limit is enforced.
 
@@ -129,7 +136,7 @@ def residual_rad_to_turns(values: Sequence[float]) -> Tuple[List[float], List[in
         raise ValueError("non-finite residual for " + ", ".join(bad))
 
     turns = [v / TWO_PI for v in vals]
-    over = [i for i, t in enumerate(turns) if abs(t) > RESIDUAL_LIMIT_TURNS]
+    over = [i for i, t in enumerate(turns) if abs(t) > limit_turns]
     return turns, over
 
 

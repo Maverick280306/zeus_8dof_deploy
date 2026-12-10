@@ -1,16 +1,85 @@
-# Policy deployment: changes since Vedant's handover
-
-**Baseline:** commit `706d305`, 2026-11-06, Vedant Mudras, *"Zeus (8-DOF) policy
-deployment: z1_softland_tol05 (6M steps)"*. Everything below was changed after
-that, during bring-up on the robot.
+# Policy deployment: change log
 
 This file is kept up to date: any change to `zeus_control_interface/`, or to
 anything else that changes what the network sees or the PD it drives, gets an
 entry here in the same commit.
 
-To see every line yourself: `git diff 706d305 HEAD -- zeus_control_interface`.
+---
+
+# lower_ankle_v1, deployed since 2026-12-10
+
+**Baseline:** the software team's bundle, delivered as `zeus_control_interface_new`:
+`lower_ankle_v1`, 25 M steps, trained 2026-12-07 on the Lower_4Dec model. A pure-RL
+policy: 38 observations, one frame, and **absolute** joint targets at 50 Hz through
+its own action filter - not a residual on a stored gait. Everything below changed
+in putting it on this robot.
+
+## Summary
+
+| | status |
+|---|---|
+| Network, `policy.npz`, `golden.npz`, `manifest.json`, `policy_runtime_ref.py`, `source/` | **unchanged** from the team's bundle. The runtime reproduces the golden cases to 2.9e-7 |
+| `policy_runtime.py` | the team's, plus a lookup for the installed bundle |
+| Joint map, `config.BOARD_MAP` | **changed: three signs were wrong.** The team's default assumed the board used the CAD's raw axes; it uses zeus.urdf's. Left hip pitch, left knee and right ankle would have been driven backwards |
+| IMU position, `config.IMU_IN_BASE` | **changed**: the point the board's estimator reports (imu_link), not the CAD's IMU board origin. 1 cm sideways; harmless either way |
+| Observation: base height | **changed**: measured from the lower foot, `pelvis_z - min(foot_z)`, not the estimator's drifting world zero |
+| Observation: foot contact | **changed**: the centre switch, or a foot within 8 mm of the lower one |
+| Everything else in the observation | **unchanged** from the team's adapter (frames, yaw at arming, IMU to hip centre, clock) |
+| The node, `rl_policy_node.py` | **ours, with the policy path rebuilt.** The team's node was a template (placeholder message names, unwired status fields) and had no GUI services or hard-coded gait |
+| Guards | **new**: arm needs the estimator OK, both legs reading, no faults, under 20 deg; WALK needs the board in policy mode at this policy's standing pose, both feet on their switches, upright, the hip over 0.40 m. A fall is 20 deg of tilt, the hip under 0.40 m, or the board leaving policy mode |
+| Firmware | **policy mode, protocol v13** - see the table below |
+| Drive torque limits | **unchanged**: the drives keep their own saved limits (builder's call, 2026-12-10). Training capped torque at 61 / 34.9 / 61 / 20.2 Nm |
+| GAIT WALK from the policy's hold | **refused**: the board holds in policy mode until it disarms. STOP, then GAIT WALK |
+| `z1_softland_tol05`, `m1_mukesh_3M` | **removed** from the package, with their sim checks and tests |
+
+## The firmware's policy mode (`stm32_zeuss`, protocol v13)
+
+| | stored gait (GAIT HOLD / GAIT WALK) | policy mode (START / WALK) |
+|---|---|---|
+| selected by | `NexusCommand.policy` false | `NexusCommand.policy` true, read until the arm, then latched |
+| reference (`ref_angle`) | the hard-coded gait | the policy's standing pose, still: hip pitch -11.5, knee +22.9, ankle -11.5 deg (board convention) |
+| clock (`phase`) | 0.828 s, held at 0.95 | **1.0 s**, held at 0 |
+| feed-forward | the gait's velocity and torque | **none**: training's PD had none |
+| gains | `g_drive_gains`, or what the Pi pushed | **`g_policy_gains`**: KP/KD 150/12 hip pitch and knee, 60/4 hip roll, **60/2 ankle** (was 30/1.2), no integrator, whatever was pushed |
+| envelope | `g_joint_limit` (knee to 53, hip roll 12-16 deg) | **`g_policy_joint_limit`**, the policy's whole trained range + 2 deg: hip pitch and roll +-47, knee -5..+102, ankle +-27 (builder's call: "Policy's full range") |
+| residual cap | 0.1 turn | 0.35 turn (the envelope bounds it) |
+
+So the node sends `residual = target - ref_angle` and the drives track the policy's
+target exactly. Without the envelope change the board would have refused the
+policy within its first steps: its simulated stride bends the knee to 92 deg and
+swings the hips to their 45 deg limit.
+
+## Checked in the policy's own simulator (2026-12-10)
+
+`sim_check/run_sim_check.py`: the deployed adapter and node loop, through a fake
+board in policy mode that reports what the robot does - the IMU's height and
+heading-frame velocity, joints in the board's convention, foot heights in the
+estimator's world, one centre switch per foot. Six 20 s walks, three with
+randomised physics: all walked, 6.25-6.38 m (0.31 m/s, as trained); contact
+agreed with training's on 91-94% of steps; the board's target equalled the
+policy's to the bit. With no switches at all, contact from foot height alone,
+it walked 8 of 8. The lower sole centre sat a median 0.2 mm off the floor, so no
+height offset is added.
+
+`sim_check/check_interface.py`: the team's own checks on the deployed adapter.
+
+## Before it runs on the robot
+
+- The joints' mechanical stops must be at least as wide as the envelope above.
+- Both foot switches working: WALK needs both pressed, and the estimator needs one.
+- The IMU mount re-measured after the rebuild (`zeus imu-level`, and tipped forward).
+- The right knee calibrated and the right hip roll encoder working.
+- Firmware and workspace both at protocol v13: flash and deploy together.
 
 ---
+
+# History: z1_softland_tol05, 2026-11-06 to 2026-12-05
+
+**Baseline:** commit `706d305`, 2026-11-06, Vedant Mudras, *"Zeus (8-DOF) policy
+deployment: z1_softland_tol05 (6M steps)"*. Everything below was changed after
+that, during bring-up on the robot. The bundle and the code below were removed
+on 2026-12-10; see the section above. `git diff 706d305 a58894f --
+zeus_control_interface` shows that period.
 
 ## Summary
 

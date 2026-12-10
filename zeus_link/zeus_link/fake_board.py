@@ -22,7 +22,16 @@ It models the parts of the firmware's safety.c the Pi has to get right:
 
 It does NOT model the robot: joint_pos does not follow your residual, and the
 estimator values are fixed. It tests plumbing and protocol, not a policy's
-control quality.
+control quality. Two exceptions, both to let the guards of a policy see a robot
+they would accept: --standing (or --gait) models a robot on its feet with a
+converged estimator, and the soft start moving its legs; and POLICY MODE
+(protocol v13, CMD_POLICY), where the drives track ref_angle + residual
+exactly - so a pure-RL policy's absolute targets show up in joint_pos.
+
+Policy mode is the firmware's in miniature: the command's POLICY bit is read
+while not armed and latched by the arm; ref_angle is the policy's standing pose
+(robot_config.c g_policy_stand_turns), the clock 1.0 s held at phase 0, the
+residual limit 0.35 turns, and stream_flags carries STREAM_POLICY.
 
 With --summary it writes what it saw on exit - commands, CRC errors, sequence
 gaps, every safety transition - which is what the CI end-to-end test checks.
@@ -50,13 +59,19 @@ LINK_TIMEOUT_S = 0.2
 MAX_REJECTS = 10
 SOFT_RAMP_S = 3.0      # soft_start.h SOFT_START_RAMP_S
 SOFT_START_PHASE = 0.95  # soft_start.h: least ankle bend; the only start the robot has walked from
+# Policy mode (v13) - robot_config.h / robot_config.c / safety.h:
+POLICY_RESIDUAL_LIMIT_TURNS = 0.35      # SAFETY_MAX_POLICY_RESIDUAL_TURNS
+POLICY_CYCLE_S = 1.0                    # ROBOT_POLICY_CYCLE_S
+POLICY_HOLD_PHASE = 0.0                 # ROBOT_POLICY_HOLD_PHASE
+# g_policy_stand_turns, as radians: hip pitch -0.2, roll 0, knee +0.4, ankle -0.2
+POLICY_STAND_RAD = [-0.2, 0.0, 0.4, -0.2, -0.2, 0.0, 0.4, -0.2]
 
 
 class FakeBoard:
 
     def __init__(self, link_path: str, error_at: float = -1.0, gait: str = "",
                  ankle_offset_deg: float = 0.0, tilt_after_walk: float = -1.0,
-                 feet_up: bool = False) -> None:
+                 feet_up: bool = False, standing: bool = False) -> None:
         self.master, slave = os.openpty()
         tty.setraw(slave)
         self._slave = slave
@@ -87,6 +102,11 @@ class FakeBoard:
             z = np.load(gait, allow_pickle=False)
             self.gait_q = np.asarray(z["gait_q"], dtype=np.float64)
             self.gait_period = float(z["gait_period"])
+        # --standing: the robot on its feet and the soft start moving its legs,
+        # as --gait models, but on the synthetic stride - what a policy's guards
+        # need without a gait table to play.
+        self.standing = bool(standing or gait)
+        self.policy_mode = False        # v13 CMD_POLICY, latched by the arm
         self.ramp_from = [0.0] * P.NUM_JOINTS
         self.residual = [0.0] * P.NUM_JOINTS   # turns, the last accepted command's
         # --ankle-offset: a right ankle whose zero was lost, as seen on the
@@ -148,15 +168,20 @@ class FakeBoard:
             self.needs_rearm = False
             self._accepted_seq = None
             self.residual = [0.0] * P.NUM_JOINTS
+            self.policy_mode = False
             self._set(P.SAFETY_IDLE, "enable false")
             return
 
         s["enables"] += 1
         if self.needs_rearm or self.safety in (P.SAFETY_BOOT, P.SAFETY_FAULT):
             return
+        if self.safety != P.SAFETY_ARMED:
+            # read until the arm, then latched - as app.c set_policy_mode()
+            self.policy_mode = bool(flags & P.CMD_POLICY)
+        limit = POLICY_RESIDUAL_LIMIT_TURNS if self.policy_mode else RESIDUAL_LIMIT_TURNS
         stale = (self._accepted_seq is not None and
                  struct.unpack("<i", struct.pack("<I", (seq - self._accepted_seq) & 0xFFFFFFFF))[0] <= 0)
-        bad = any(not math.isfinite(r) or abs(r) > RESIDUAL_LIMIT_TURNS for r in residual)
+        bad = any(not math.isfinite(r) or abs(r) > limit for r in residual)
         if stale or bad:
             s["rejected"] += 1
             self._reject_run += 1
@@ -180,7 +205,8 @@ class FakeBoard:
         if flags & P.CMD_RETURN and self.soft in ("ramp", "hold", "run"):
             self.soft, self.soft_t0 = "return", time.monotonic()
             self.return_from = list(getattr(self, "_last_pos", self.ramp_from))
-        self._set(P.SAFETY_ARMED, "enable true" + (", HOLD" if hold else ""))
+        self._set(P.SAFETY_ARMED, "enable true" + (", HOLD" if hold else "")
+                  + (", POLICY" if self.policy_mode else ""))
 
     def _on_gains(self, frame: bytes) -> None:
         """Gains land only between runs, exactly as the board treats them."""
@@ -261,10 +287,14 @@ class FakeBoard:
                           | (P.STREAM_RAMP if soft in ("ramp", "return") else 0)
                           | (P.STREAM_RETURN if soft in ("return", "home") else 0)
                           | (P.STREAM_HOLD if soft == "hold" else 0)
-                          | (P.STREAM_ANKLES_ZEROED if self.ankles_zeroed else 0))
-            period = self.gait_period if self.gait_q is not None else 1.26
+                          | (P.STREAM_ANKLES_ZEROED if self.ankles_zeroed else 0)
+                          | (P.STREAM_POLICY if self.policy_mode else 0))
+                policy = self.policy_mode
+                residual = list(self.residual)
+            period = (POLICY_CYCLE_S if policy else
+                      self.gait_period if self.gait_q is not None else 1.26)
             if frozen:
-                clock_seq = SOFT_START_PHASE * 1000.0 * period
+                clock_seq = (POLICY_HOLD_PHASE if policy else SOFT_START_PHASE) * 1000.0 * period
             else:
                 clock_seq = getattr(self, "_clock", 0.0) + 1.0
             self._clock = clock_seq
@@ -273,18 +303,23 @@ class FakeBoard:
             errors = [0] * P.NUM_JOINTS
             if self.error_at >= 0 and self.error_at <= now - self.t0 < self.error_at + 1.0:
                 errors[P.JOINT_INDEX["right_ankle_pitch"]] = 0x08000200
-            if self.gait_q is None:
+            if self.gait_q is None and not self.standing and not policy:
                 ref = [0.2 * math.sin(w + j + 0.05) for j in range(P.NUM_JOINTS)]
                 # Standing still until armed, like the robot.
                 pos = ([0.2 * math.sin(w + j) for j in range(P.NUM_JOINTS)]
                        if safety == P.SAFETY_ARMED else [0.0] * P.NUM_JOINTS)
                 extra = dict(imu_accel=[0.0, 0.0, 9.81])    # standing still: 1 g, up
             else:
-                n = self.gait_q.shape[0]
-                x = phase * n
-                i = int(x) % n
-                f = x - int(x)
-                ref = list((1.0 - f) * self.gait_q[i] + f * self.gait_q[(i + 1) % n])
+                if policy:
+                    ref = list(POLICY_STAND_RAD)
+                elif self.gait_q is not None:
+                    n = self.gait_q.shape[0]
+                    x = phase * n
+                    i = int(x) % n
+                    f = x - int(x)
+                    ref = list((1.0 - f) * self.gait_q[i] + f * self.gait_q[(i + 1) % n])
+                else:
+                    ref = [0.2 * math.sin(w + j + 0.05) for j in range(P.NUM_JOINTS)]
                 if soft == "idle":
                     pos = [0.0] * P.NUM_JOINTS          # standing, the zero pose
                     self.ramp_from = list(pos)
@@ -298,6 +333,9 @@ class FakeBoard:
                     pos = [a * (1.0 - sm) for a in self.return_from]     # to zero
                 elif soft == "home":
                     pos = [0.0] * P.NUM_JOINTS
+                elif policy and soft == "run":
+                    # policy mode: the drives track the target exactly
+                    pos = [r + 2.0 * math.pi * x for r, x in zip(ref, residual)]
                 else:
                     pos = list(ref)
                 self._last_pos = list(pos)
@@ -321,10 +359,20 @@ class FakeBoard:
                                         if tipped else [0.0, 0.0, 9.81]))
             pos = list(pos)
             pos[P.JOINT_INDEX["right_ankle_pitch"]] += self.ankle_offset
+            if self.standing or policy:
+                # The modelled legs' own speed, as the drives would report it. The synthetic
+                # stride's below is a function of the phase, which reads every joint as still
+                # while the clock is held - a ramp in policy mode (phase held at 0) then looks
+                # like eight jammed joints to the commander's jam watch.
+                prev = getattr(self, "_prev_pos", pos)
+                vel = [(a - b) / 0.001 for a, b in zip(pos, prev)]
+                self._prev_pos = list(pos)
+            else:
+                vel = [0.2 * w * math.cos(w + j) for j in range(P.NUM_JOINTS)]
             pkt = pack_state(state_values(
                 seq=seq, timestamp_us=(seq * 1000) & 0xFFFFFFFF, phase=phase,
                 joint_pos=pos,
-                joint_vel=[0.2 * w * math.cos(w + j) for j in range(P.NUM_JOINTS)],
+                joint_vel=vel,
                 ref_angle=ref,
                 health=0 if link_ok else P.HEALTH_LINK, safety_state=safety,
                 act_state=[8 if safety == P.SAFETY_ARMED else 1] * P.NUM_JOINTS,
@@ -332,7 +380,10 @@ class FakeBoard:
                 # plus the last accepted residual while armed (as app.c reports
                 # it, so latency_report can time commands here too), NaN while
                 # nothing is being driven.
-                act_target=([r + 2.0 * math.pi * x for r, x in zip(ref, self.residual)]
+                # Modelling the legs (--standing, policy mode), the drives are where they are
+                # told, ramp included - as the board reports it, the ramp's point, not its goal.
+                act_target=((list(pos) if (self.standing or policy) else
+                             [r + 2.0 * math.pi * x for r, x in zip(ref, self.residual)])
                             if safety == P.SAFETY_ARMED else [float("nan")] * P.NUM_JOINTS),
                 gains_seq=self.gains_seq,
                 # Every drive reporting, telemetry and heartbeat. The synthetic
@@ -380,12 +431,15 @@ def main(argv=None) -> int:
                     help="with --gait: this many seconds into the running stride the "
                          "torso reads 30 deg pitched forward")
     ap.add_argument("--feet-up", action="store_true",
-                    help="with --gait: both foot switches read open")
+                    help="with --gait or --standing: both foot switches read open")
+    ap.add_argument("--standing", action="store_true",
+                    help="a robot on its feet with a converged estimator, the soft start "
+                         "moving its legs - as --gait, on the synthetic stride")
     a = ap.parse_args(argv)
 
     board = FakeBoard(a.link, error_at=a.error_at, gait=a.gait,
                       ankle_offset_deg=a.ankle_offset, tilt_after_walk=a.tilt_after_walk,
-                      feet_up=a.feet_up)
+                      feet_up=a.feet_up, standing=a.standing)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: board.stop())
     print(f"fake STM32 streaming 1 kHz on {a.link}\n"

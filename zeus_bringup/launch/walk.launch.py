@@ -11,13 +11,14 @@ The robot plus something that commands it.
              rl            zeus_control_interface rl_policy_node
     enable   false keeps the board IDLE while commands still flow (safe default)
     dry_run  rl only. true runs the policy but sends zero residual (safe default).
-             Zero residual is the stored gait: a released dry run WALKS.
+             In policy mode zero is the policy's standing pose: a released dry run
+             STANDS.
     gui      true (default) also runs the web GUI; the log prints its address,
              with the key it must be opened with. gui_port sets the port.
     hold     passthrough only. true (default) arms into the soft-start hold and
              stands at the gait's start pose; false ramps into the running gait.
-    release  rl only. true (default) releases the hold into the gait once the
-             guards pass; false arms, ramps to the start pose and holds there.
+    release  rl only. true (default) releases the hold to the policy once the
+             guards pass; false arms, ramps to the standing pose and holds there.
 
 Every arm now ramps over 3 s from where the robot stands (protocol v11 soft
 start, stm32_zeuss Appli/App/soft_start.h). Zero the ankles first, feet flat:

@@ -49,11 +49,11 @@ from std_srvs.srv import Trigger
 from zeus_msgs.srv import SetGains
 from zeus_msgs.msg import NexusCommand, NexusState
 
-from .convert import (RESIDUAL_LIMIT_RAD, fill_state_msg, joint_state_arrays,
-                      names_of, residual_rad_to_turns)
+from .convert import (POLICY_RESIDUAL_LIMIT_TURNS, RESIDUAL_LIMIT_TURNS, fill_state_msg,
+                      joint_state_arrays, names_of, residual_rad_to_turns)
 from .flight_log import FlightRecorder, default_path, make_room
 from .nexus_link import NexusLink
-from .nexus_proto import (ACT_TELEM_FRESH, CMD_HOLD, CMD_RETURN, CMD_ZERO_ANKLES, HEALTH_NAMES, JOINT_INDEX, JOINT_NAMES,
+from .nexus_proto import (ACT_TELEM_FRESH, CMD_HOLD, CMD_POLICY, CMD_RETURN, CMD_ZERO_ANKLES, HEALTH_NAMES, JOINT_INDEX, JOINT_NAMES,
                           NUM_JOINTS, PROTO_VERSION, SAFETY_ARMED, SAFETY_NAMES,
                           STREAM_ANKLES_ZEROED, STREAM_LEG_TEST)
 from .odrive_names import axis_state_name, error_names
@@ -276,8 +276,10 @@ class LinkNode(Node):
     # ---- ROS -> STM32 -----------------------------------------------------
 
     def _on_command(self, msg: NexusCommand) -> None:
+        policy = bool(getattr(msg, "policy", False))
+        limit = POLICY_RESIDUAL_LIMIT_TURNS if policy else RESIDUAL_LIMIT_TURNS
         try:
-            turns, over = residual_rad_to_turns(msg.residual_rad)
+            turns, over = residual_rad_to_turns(msg.residual_rad, limit)
         except ValueError as exc:
             self.get_logger().error(f"command dropped: {exc}", throttle_duration_sec=1.0)
             return
@@ -285,10 +287,12 @@ class LinkNode(Node):
         if over:
             self.get_logger().warn(
                 "residual beyond the STM32's +/-%.4f rad for %s - the board will "
-                "reject this command" % (RESIDUAL_LIMIT_RAD, ", ".join(names_of(over))),
+                "reject this command" % (limit * 2.0 * math.pi, ", ".join(names_of(over))),
                 throttle_duration_sec=1.0)
 
         flags = 0
+        if policy:
+            flags |= CMD_POLICY
         if getattr(msg, "hold", False):
             flags |= CMD_HOLD
         if getattr(msg, "zero_ankles", False):

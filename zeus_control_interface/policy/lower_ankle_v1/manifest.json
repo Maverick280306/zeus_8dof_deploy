@@ -1,0 +1,227 @@
+{
+ "name": "lower_ankle_v1",
+ "created": "2026-12-07 21:52:11",
+ "source_run": "/tmp/ws6/orkspace/lower_4dec/runs/lower_ankle_v1",
+ "interface": "ABSOLUTE joint-position targets from a pure-RL policy (zeus_pure_env.py). Not a residual on a stored gait.",
+ "rates_hz": {
+  "policy": 50,
+  "pd": 1000
+ },
+ "observation": {
+  "dim": 38,
+  "layout": [
+   {
+    "slice": [
+     0,
+     3
+    ],
+    "field": "projected_gravity",
+    "units": "unit vector, body frame (gravity direction (0,0,-1) seen from the torso)"
+   },
+   {
+    "slice": [
+     3,
+     6
+    ],
+    "field": "base_angular_velocity",
+    "units": "rad/s, body frame (roll, pitch, yaw rates)"
+   },
+   {
+    "slice": [
+     6,
+     14
+    ],
+    "field": "joint_pos",
+    "units": "rad, sim sign convention",
+    "joints": [
+     "L_hip_pitch_joint",
+     "L_hip_roll_joint",
+     "L_knee_pitch_joint",
+     "L_ankle_pitch_joint",
+     "R_hip_pitch_joint",
+     "R_hip_roll_joint",
+     "R_knee_pitch_joint",
+     "R_ankle_pitch_joint"
+    ]
+   },
+   {
+    "slice": [
+     14,
+     22
+    ],
+    "field": "joint_vel",
+    "units": "rad/s",
+    "joints": [
+     "L_hip_pitch_joint",
+     "L_hip_roll_joint",
+     "L_knee_pitch_joint",
+     "L_ankle_pitch_joint",
+     "R_hip_pitch_joint",
+     "R_hip_roll_joint",
+     "R_knee_pitch_joint",
+     "R_ankle_pitch_joint"
+    ]
+   },
+   {
+    "slice": [
+     22,
+     30
+    ],
+    "field": "previous_action_filtered",
+    "units": "[-1, 1], the filter state a_f from the previous step"
+   },
+   {
+    "slice": [
+     30,
+     31
+    ],
+    "field": "v_cmd",
+    "units": "m/s commanded forward speed"
+   },
+   {
+    "slice": [
+     31,
+     33
+    ],
+    "field": "phase_sin_cos",
+    "units": "sin, cos of 2 pi t / 1.0 s gait clock; left foot stance for phase < 0.6, right half a period later"
+   },
+   {
+    "slice": [
+     33,
+     35
+    ],
+    "field": "foot_contact",
+    "units": "0/1 left, right"
+   },
+   {
+    "slice": [
+     35,
+     36
+    ],
+    "field": "base_height",
+    "units": "m, hip centre (base origin) above the floor"
+   },
+   {
+    "slice": [
+     36,
+     38
+    ],
+    "field": "base_lin_vel_xy",
+    "units": "m/s, world frame x, y (x = walking direction at start)"
+   }
+  ],
+  "normalise": "x = clip((raw - obs_mean) / obs_std, -obs_clip, obs_clip)"
+ },
+ "network": {
+  "layers": [
+   [
+    256,
+    38
+   ],
+   [
+    256,
+    256
+   ],
+   [
+    128,
+    256
+   ],
+   [
+    8,
+    128
+   ]
+  ],
+  "activation": "ELU on hidden layers, linear output",
+  "output": "action mean, deterministic"
+ },
+ "action": {
+  "dim": 8,
+  "joints": [
+   "L_hip_pitch_joint",
+   "L_hip_roll_joint",
+   "L_knee_pitch_joint",
+   "L_ankle_pitch_joint",
+   "R_hip_pitch_joint",
+   "R_hip_roll_joint",
+   "R_knee_pitch_joint",
+   "R_ankle_pitch_joint"
+  ],
+  "post": "a = clip(net, -1, 1); a_f = 0.5 * a_f_prev + 0.5 * a; q_target = action_to_target(a_f)",
+  "action_to_target": "q = stand + (a_f >= 0 ? a_f * (t_hi - stand) : a_f * (stand - q_lo))",
+  "at_arming": "a_f_prev = 0 (standing pose)"
+ },
+ "pd": {
+  "kp": {
+   "L_hip_pitch_joint": 150.0,
+   "L_hip_roll_joint": 60.0,
+   "L_knee_pitch_joint": 150.0,
+   "L_ankle_pitch_joint": 60.0,
+   "R_hip_pitch_joint": 150.0,
+   "R_hip_roll_joint": 60.0,
+   "R_knee_pitch_joint": 150.0,
+   "R_ankle_pitch_joint": 60.0
+  },
+  "kd": {
+   "L_hip_pitch_joint": 12.0,
+   "L_hip_roll_joint": 4.0,
+   "L_knee_pitch_joint": 12.0,
+   "L_ankle_pitch_joint": 2.0,
+   "R_hip_pitch_joint": 12.0,
+   "R_hip_roll_joint": 4.0,
+   "R_knee_pitch_joint": 12.0,
+   "R_ankle_pitch_joint": 2.0
+  },
+  "torque_limit_Nm": {
+   "L_hip_pitch_joint": 61.0,
+   "L_hip_roll_joint": 34.944,
+   "L_knee_pitch_joint": 61.0,
+   "L_ankle_pitch_joint": 20.16,
+   "R_hip_pitch_joint": 61.0,
+   "R_hip_roll_joint": 34.944,
+   "R_knee_pitch_joint": 61.0,
+   "R_ankle_pitch_joint": 20.16
+  },
+  "speed_limit_rad_s": {
+   "L_hip_pitch_joint": 5.12,
+   "L_hip_roll_joint": 9.256,
+   "L_knee_pitch_joint": 5.12,
+   "L_ankle_pitch_joint": 16.04,
+   "R_hip_pitch_joint": 5.12,
+   "R_hip_roll_joint": 9.256,
+   "R_knee_pitch_joint": 5.12,
+   "R_ankle_pitch_joint": 16.04
+  },
+  "law": "tau = KP (q_target - q) - KD dq, clipped to torque_limit; speed limit enforced"
+ },
+ "joint_signs": {
+  "convention": "hip pitch + = leg forward; knee - = bent; ankle + = toes up; hip roll + = foot inward (both legs)",
+  "flipped_vs_cad": [
+   "L_hip_roll_joint",
+   "L_ankle_pitch_joint",
+   "R_hip_pitch_joint",
+   "R_knee_pitch_joint",
+   "R_knee_pitch_spring_joint"
+  ],
+  "note": "on flipped joints negate command and measured angle/speed between the robot and the policy"
+ },
+ "stand_qpos_rad": {
+  "L_hip_pitch_joint": 0.2,
+  "L_hip_roll_joint": 0.0,
+  "L_knee_pitch_joint": -0.4,
+  "L_ankle_pitch_joint": 0.2,
+  "R_hip_pitch_joint": 0.2,
+  "R_hip_roll_joint": 0.0,
+  "R_knee_pitch_joint": -0.4,
+  "R_ankle_pitch_joint": 0.2
+ },
+ "safety_from_training": {
+  "fall_tilt_deg": 53.13010235415598,
+  "fall_base_height_m": 0.48878400000000005
+ },
+ "files": {
+  "policy.npz": "e229199fbd8938f88371e792897b6b8e766c7b1fd370a08ec6dabe9f940d9d9d",
+  "golden.npz": "159282980d86425e8ebb06323508af7cd5892eab9b4dd2902f26359f4cb9e5a5",
+  "policy_runtime_ref.py": "83842e0882bdcf3b00e131a385b5b16fd945a22d5bd77ab7217a685aef4a119b"
+ }
+}

@@ -9,7 +9,8 @@
 #
 # UNITS: RADIANS on the output shaft, like every angle in NexusState. The USB
 # protocol carries turns; zeus_link converts, so nothing on the ROS side ever
-# has to. The STM32 rejects any |residual| above 0.1 turns = 0.6283 rad.
+# has to. The STM32 rejects any |residual| above 0.1 turns = 0.6283 rad on the
+# stored gait, and above 0.35 turns = 2.199 rad in policy mode (below).
 #
 # Joint order is the J_* order in NexusState.msg.
 #
@@ -42,3 +43,12 @@ bool zero_ankles
 # straight stand. Ignored once the gait runs. Final until disarm.
 # NexusState.stream_flags shows RETURN (with RAMP while on the way).
 bool return_home
+
+# Policy mode (protocol v13). With enable, while the board is NOT armed: arm
+# into policy mode instead of the stored gait. ref_angle is then the pure-RL
+# policy's standing pose, fixed, on its own 1.0 s clock, with no feed-forward,
+# the policy's trained gains and its whole trained joint range - so the
+# residual is the policy's ABSOLUTE target minus that pose, and the drives track
+# the target. Latched by the arm: changing it while armed does nothing.
+# NexusState.stream_flags shows POLICY while it is in force.
+bool policy

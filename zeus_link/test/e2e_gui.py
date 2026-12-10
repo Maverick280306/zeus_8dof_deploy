@@ -21,13 +21,11 @@ import time
 import urllib.error
 import urllib.request
 
-from ament_index_python.packages import get_package_prefix, get_package_share_directory
+from ament_index_python.packages import get_package_prefix
 
 LINK = os.path.join(get_package_prefix("zeus_link"), "lib", "zeus_link")
 RL = os.path.join(get_package_prefix("zeus_control_interface"), "lib",
                   "zeus_control_interface", "rl_policy_node")
-GAIT = os.path.join(get_package_share_directory("zeus_control_interface"),
-                    "policy", "z1_softland_tol05", "policy.npz")
 KEY = "e2e-test-key"
 failures = []
 
@@ -99,7 +97,7 @@ class Heartbeat:
 def bring_up(name, commander, port, board_extra=()):
     link = os.path.join(tmp, name)
     log = open(os.path.join(tmp, name + ".log"), "w+")
-    procs = [subprocess.Popen([os.path.join(LINK, "fake_board"), "--link", link, "--gait", GAIT,
+    procs = [subprocess.Popen([os.path.join(LINK, "fake_board"), "--link", link, "--standing",
                                "--duration", "90", *board_extra],
                               stdout=log, stderr=subprocess.STDOUT, env=ENV)]
     for _ in range(50):
@@ -292,11 +290,20 @@ try:
     check(ok, f"the policy's hold, blocked: feet up ({mode(s)})")
     code, r = http(PORT3, "POST", "/api/walk")
     check(not r["success"], "the policy's WALK refused")
+    # The policy's hold is POLICY MODE on the board (v13): its reference is the policy's standing
+    # pose until it disarms, so GAIT WALK from there would only stand. Refused, saying so.
     code, r = http(PORT3, "POST", "/api/gait_walk")
-    check(r["success"], f"GAIT WALK from that hold accepted: {r.get('message')}")
+    check(not r["success"] and "policy mode" in r.get("message", ""),
+          f"GAIT WALK from the policy's hold refused: {r.get('message')}")
+    http(PORT3, "POST", "/api/stop")
+    ok, s = wait_for(PORT3, lambda s: mode(s) == "watching" and safety(s) != "ARMED", 3)
+    check(ok, f"STOP: idle again ({mode(s)})")
+    code, r = http(PORT3, "POST", "/api/gait_walk")
+    check(r["success"], f"GAIT WALK from idle accepted: {r.get('message')}")
     ok, s = wait_for(PORT3, lambda s: mode(s) == "gait_walking"
-                     and s["board"]["soft"] == "" and safety(s) == "ARMED", 3)
-    check(ok, f"walking the stored gait, hold released ({mode(s)})")
+                     and s["board"]["soft"] == "" and safety(s) == "ARMED", 6)
+    check(ok, f"walking the stored gait ({mode(s)})")
+    check(not s["commander"].get("policy_mode"), "and the board is NOT in policy mode")
     off = max(abs(j["target"] - j["ref"]) for j in s["joints"])
     check(off < 0.01, f"zero residual: commanded = stored gait (worst {off:.4f} deg)")
     ok, s = wait_for(PORT3, lambda s: mode(s) == "fallen", 4)
