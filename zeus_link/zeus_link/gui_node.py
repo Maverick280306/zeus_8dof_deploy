@@ -29,8 +29,9 @@ What it does, and what it deliberately does not:
   * GAIT HOLD / GAIT WALK (2026-12-04): the stored gait with NO policy and
     none of the policy's start checks - feet, roll, pose, phase, estimator.
     GAIT HOLD arms into the hold; GAIT WALK plays the gait from any hold, or
-    straight from idle. The commander still stops it at the torso tilt limit
-    (20 deg). Only rl_policy_node offers them (status can_gait).
+    straight from idle. The commander stops it at gait_tilt_stop_deg of IMU
+    tilt - off by default since 2026-12-05, the builder's call. Only
+    rl_policy_node offers them (status can_gait).
   * DEAD-MAN. While the robot is armed from this page, the page must keep
     saying so: it sends a heartbeat every 200 ms. Nothing for HEARTBEAT_LOSS_S
     and this node stops the robot exactly as the STOP button does - a closed
@@ -72,7 +73,8 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from zeus_msgs.msg import NexusState
 
-from .tilt import ImuTilt, accel_tilt, legs_tilt, quat_tilt
+from .estimator_view import estimator_panel, pitch_roll_1dp as _pr
+from .tilt import ImuTilt, accel_tilt, legs_tilt
 
 from .nexus_proto import (FUSION_OK, HEALTH_NAMES, JOINT_NAMES, SAFETY_ARMED, SAFETY_NAMES,
                           SPRING_NAMES, STREAM_ANKLES_ZEROED, STREAM_ARM_BLOCKED, STREAM_HOLD,
@@ -92,11 +94,6 @@ GRAVITY = 9.81
 
 def _deg(v: float) -> Optional[float]:
     return round(math.degrees(v), 2) if math.isfinite(v) else None
-
-
-def _pr(pair):
-    """(pitch, roll) rounded for the page, or None where it is not a number."""
-    return [round(v, 1) if math.isfinite(v) else None for v in pair]
 
 
 class GuiNode(Node):
@@ -355,16 +352,16 @@ class GuiNode(Node):
         out["springs"] = [dict(name=name, deg=_deg(s.spring_angle[i]), valid=round(100 * enc[i]))
                           for i, name in enumerate(SPRING_NAMES)]
         acc = math.sqrt(sum(float(v) ** 2 for v in s.imu_accel))
+        # Height above the lower foot, and nothing of the estimator's while it
+        # is INVALID: estimator_view.py says why.
         out["estimator"] = dict(
-            fused_valid=int(s.fused_valid), ok=s.fused_valid == FUSION_OK,
-            pelvis_z=round(float(s.pelvis_z), 3) if math.isfinite(s.pelvis_z) else None,
-            vel=[round(float(v), 3) if math.isfinite(v) else None for v in s.vel_hdg],
+            estimator_panel(s),
             tilt=(None if self.imu_tilt.deg is None else round(self.imu_tilt.deg, 2)),
-            foot_z=[round(float(v), 3) if math.isfinite(v) else None for v in s.foot_z],
             contacts=[bool(c > 0.5) for c in s.contact], accel=round(acc, 2),
             # Three independent tilts side by side (zeus_link/tilt.py): the
-            # accelerometer alone, the board's filter, and the legs.
-            imu_tilt=_pr(accel_tilt(s.imu_accel)), est_tilt=_pr(quat_tilt(s.quat)),
+            # accelerometer alone, the board's filter (est_tilt, from
+            # estimator_panel), and the legs.
+            imu_tilt=_pr(accel_tilt(s.imu_accel)),
             legs_tilt={k: _pr(v) for k, v in legs_tilt(s.joint_pos, s.spring_angle).items()},
             gyro=round(max(abs(float(v)) for v in s.imu_gyro), 3))
         if run is not None:
@@ -691,13 +688,13 @@ function render(){
 
   const E = S.estimator || {};
   $("est").innerHTML = L.connected ? `
-    <div class="${E.ok ? "" : "meh"}">estimator ${["INVALID","CONVERGING","OK"][E.fused_valid] || E.fused_valid}</div>
-    <div>height ${f(E.pelvis_z,3)} m · IMU tilt ${f(E.tilt,1)}°</div>
+    <div class="${E.ok ? "" : "meh"}">estimator ${["INVALID","CONVERGING","OK"][E.fused_valid] || E.fused_valid}${E.shown ? "" : " · its numbers hidden until a foot switch closes"}</div>
+    <div>IMU height above the lower foot ${f(E.height,3)} m · IMU tilt ${f(E.tilt,1)}°</div>
     <div>velocity lat/fwd/up ${(E.vel||[]).map(v=>f(v,3)).join(" / ")} m/s</div>
     <div class="${tiltOff(E)?"meh":""}">tilt pitch/roll: IMU ${pr(E.imu_tilt)} · estimator ${pr(E.est_tilt)}</div>
     <div class="dim">legs, if that sole is flat: left ${pr((E.legs_tilt||{}).left)} · right ${pr((E.legs_tilt||{}).right)}</div>
     <div>feet: left ${E.contacts&&E.contacts[0]?"DOWN":"up"}, right ${E.contacts&&E.contacts[1]?"DOWN":"up"} ·
-         foot z R/L ${(E.foot_z||[]).map(v=>f(v,3)).join(" / ")} m</div>
+         above the lower foot R/L ${(E.feet_above||[]).map(v=>f(v,3)).join(" / ")} m</div>
     <div class="dim">IMU |a| ${f(E.accel,2)} m/s² · |gyro| ${f(E.gyro,3)} rad/s</div>` : "";
 
   const J = S.joints || [];
