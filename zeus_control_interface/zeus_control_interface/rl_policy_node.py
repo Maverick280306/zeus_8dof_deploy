@@ -271,7 +271,8 @@ class RLPolicyNode(Node):
         s = self.state
         ok, msg = return_refusal(self.enable,
                                  None if s is None else s.safety_state,
-                                 0 if s is None else s.stream_flags)
+                                 0 if s is None else s.stream_flags,
+                                 None if s is None else s.joint_pos)
         if ok:
             # From anywhere (2026-11-24): walking, holding, stopped, even
             # latched after a fall - pressing this IS the operator's
@@ -289,7 +290,7 @@ class RLPolicyNode(Node):
             self.release = False
             self.gait_only = False      # the way back is stage()'s, not the gait's
             self.stop_reason = None
-            self.get_logger().warn("BACK TO STANDING: ramping every joint to zero")
+            self.get_logger().warn("BACK TO STANDING: " + msg)
         resp.success, resp.message = ok, msg
         return resp
 
@@ -525,6 +526,15 @@ class RLPolicyNode(Node):
             self.blockers = [] if self.returning else ["at the standing pose: STOP, then START"]
             self.get_logger().info("back at the standing pose - STOP to idle the drives"
                                    if self.mode == "home" else "going back to the standing pose",
+                                   throttle_duration_sec=2.0)
+            return
+        if s.stream_flags & STREAM_ARM_BLOCKED and self.returning:
+            # BACK TO STANDING arms whatever has a position (2026-12-13), so
+            # refused means none had one.
+            self.mode, self.blockers = "arm_refused", [
+                "the board refuses to arm: no joint reports a position "
+                "(drives off, or the ankles not zeroed)"]
+            self.get_logger().warn("board refuses to go back: no joint reports a position",
                                    throttle_duration_sec=2.0)
             return
         if s.stream_flags & STREAM_ARM_BLOCKED:

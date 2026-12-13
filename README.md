@@ -324,6 +324,15 @@ only when the hold is released. From the ramp or the hold, BACK TO STANDING
 joint and holds there; STOP then idles the drives. The board
 and this workspace must both be v12 - a mismatched pair refuses to talk.
 
+**BACK TO STANDING works with drives off** (2026-12-13). Out of idle the board
+arms only the joints that report a position, sends those to zero, and leaves the
+rest off; a drive that reports but cannot reach closed loop (NOT_CALIBRATED) is
+dropped after 1 s instead of faulting the arm. The commander's reply names the
+joints left off. Every other arm - START, GAIT HOLD, GAIT WALK - still needs all
+eight and is refused (ARM_BLOCKED) otherwise. The ankle zero on start zeroes
+whichever ankle drives report, and holds arming only while a reporting ankle is
+unzeroed; an ankle powered later needs ZERO ANKLES.
+
 ```bash
 # 1. Is the link alive? No ROS; sends nothing to the board.
 ros2 run zeus_link link_check --joints

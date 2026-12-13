@@ -352,6 +352,44 @@ finally:
     out = tear_down(procs, log)
 check("Traceback" not in out, "no exception in any node")
 
+# ------------------------------------------------- one drive alive
+# 2026-12-13: only the left hip pitch drive is on. BACK TO STANDING must still
+# send it home - the board arms just the joints with a position - and name the
+# seven it leaves off; START, which needs all eight, must be refused by the
+# board. A failure on the robot: a live joint that cannot be sent home until
+# every other drive is powered, or a walk armed on one leg.
+print("one drive alive - BACK TO STANDING moves just that joint:", flush=True)
+PORT4 = PORT + 3
+dead = [n for n in ("left_hip_roll", "left_knee_pitch", "left_ankle_pitch", "right_hip_pitch",
+                    "right_hip_roll", "right_knee_pitch", "right_ankle_pitch")]
+procs, log = bring_up("onedrive", [RL, "--ros-args", "-p", "enable:=false",
+                                   "-p", "dry_run:=false"], PORT4,
+                      board_extra=("--dead", ",".join(dead)))
+try:
+    ok, s = wait_for(PORT4, lambda s: mode(s) == "watching", 20)
+    check(ok, f"commander watching ({mode(s)})")
+    hb = Heartbeat(PORT4)
+    code, r = http(PORT4, "POST", "/api/gait_hold")
+    ok, s = wait_for(PORT4, lambda s: mode(s) == "arm_refused" or safety(s) == "ARMED", 4)
+    check(safety(s) != "ARMED", f"GAIT HOLD with seven drives off: the board refuses ({mode(s)})")
+    http(PORT4, "POST", "/api/stop")
+    wait_for(PORT4, lambda s: mode(s) == "watching", 3)
+    time.sleep(0.5)
+    hb = Heartbeat(PORT4)
+    code, r = http(PORT4, "POST", "/api/return")
+    msg = r.get("message", "")
+    check(r["success"] and "1 of 8" in msg and all(n in msg for n in dead),
+          f"BACK TO STANDING accepted, naming the seven left off: {msg}")
+    ok, s = wait_for(PORT4, lambda s: mode(s) == "home" and safety(s) == "ARMED", 8)
+    check(ok, f"armed and back at the standing pose ({mode(s)}, {safety(s)})")
+    http(PORT4, "POST", "/api/stop")
+    ok, s = wait_for(PORT4, lambda s: safety(s) != "ARMED", 2)
+    check(ok, "STOP disarmed it")
+    hb.on = False
+finally:
+    out = tear_down(procs, log)
+check("Traceback" not in out, "no exception in any node")
+
 print(f"\nlogs in {tmp}")
 if failures:
     print(f"{len(failures)} FAILED")

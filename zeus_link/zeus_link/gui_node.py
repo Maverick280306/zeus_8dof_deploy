@@ -574,7 +574,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:50
     <span class="dim" id="polname">Policy:</span>
     <button id="start" title="arm in policy mode: ramp to the policy's standing pose and hold it">START</button>
     <button id="walk" title="hand the robot to the policy">WALK</button>
-    <button id="back" title="from anywhere - walking, holding, stopped, fallen: ramp every joint to zero over 3 s, then STOP">BACK TO STANDING</button>
+    <button id="back" title="from anywhere - walking, holding, stopped, fallen: ramp every joint to zero over 3 s, then STOP. With drives off, it moves the joints that report a position and leaves the rest off">BACK TO STANDING</button>
     <button id="stop" title="space bar">STOP</button>
   </div>
   <div class="gait">

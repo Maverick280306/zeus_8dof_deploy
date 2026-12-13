@@ -71,7 +71,7 @@ class FakeBoard:
 
     def __init__(self, link_path: str, error_at: float = -1.0, gait: str = "",
                  ankle_offset_deg: float = 0.0, tilt_after_walk: float = -1.0,
-                 feet_up: bool = False, standing: bool = False) -> None:
+                 feet_up: bool = False, standing: bool = False, dead=()) -> None:
         self.master, slave = os.openpty()
         tty.setraw(slave)
         self._slave = slave
@@ -134,6 +134,11 @@ class FakeBoard:
         self.soft_t0 = 0.0
         self.zero_prev = False
         self.ankles_zeroed = False
+        # --dead: drives that are off - no position, no heartbeat. As the board
+        # (2026-12-13): only BACK TO STANDING arms without them, and only the
+        # rest; any other arm is refused with ARM_BLOCKED and the board idles.
+        self.dead = sorted({P.JOINT_INDEX[n] for n in dead})
+        self.arm_blocked_until = 0.0
 
     # ---- state machine ------------------------------------------------------
 
@@ -178,6 +183,10 @@ class FakeBoard:
         if self.safety != P.SAFETY_ARMED:
             # read until the arm, then latched - as app.c set_policy_mode()
             self.policy_mode = bool(flags & P.CMD_POLICY)
+            if self.dead and not flags & P.CMD_RETURN:
+                # app.c: no complete pose, and not a BACK TO STANDING
+                self.arm_blocked_until = time.monotonic() + 0.2
+                return
         limit = POLICY_RESIDUAL_LIMIT_TURNS if self.policy_mode else RESIDUAL_LIMIT_TURNS
         stale = (self._accepted_seq is not None and
                  struct.unpack("<i", struct.pack("<I", (seq - self._accepted_seq) & 0xFFFFFFFF))[0] <= 0)
@@ -288,7 +297,8 @@ class FakeBoard:
                           | (P.STREAM_RETURN if soft in ("return", "home") else 0)
                           | (P.STREAM_HOLD if soft == "hold" else 0)
                           | (P.STREAM_ANKLES_ZEROED if self.ankles_zeroed else 0)
-                          | (P.STREAM_POLICY if self.policy_mode else 0))
+                          | (P.STREAM_POLICY if self.policy_mode else 0)
+                          | (P.STREAM_ARM_BLOCKED if now < self.arm_blocked_until else 0))
                 policy = self.policy_mode
                 residual = list(self.residual)
             period = (POLICY_CYCLE_S if policy else
@@ -369,27 +379,34 @@ class FakeBoard:
                 self._prev_pos = list(pos)
             else:
                 vel = [0.2 * w * math.cos(w + j) for j in range(P.NUM_JOINTS)]
+            nan = float("nan")
+            target = ((list(pos) if (self.standing or policy) else
+                       [r + 2.0 * math.pi * x for r, x in zip(ref, self.residual)])
+                      if safety == P.SAFETY_ARMED else [nan] * P.NUM_JOINTS)
+            act_flags = [P.ACT_TELEM_FRESH | P.ACT_HB_FRESH] * P.NUM_JOINTS
+            act_state = [8 if safety == P.SAFETY_ARMED else 1] * P.NUM_JOINTS
+            for j in self.dead:
+                pos[j] = vel[j] = target[j] = nan
+                act_flags[j], act_state[j] = 0, 0
             pkt = pack_state(state_values(
                 seq=seq, timestamp_us=(seq * 1000) & 0xFFFFFFFF, phase=phase,
                 joint_pos=pos,
                 joint_vel=vel,
                 ref_angle=ref,
                 health=0 if link_ok else P.HEALTH_LINK, safety_state=safety,
-                act_state=[8 if safety == P.SAFETY_ARMED else 1] * P.NUM_JOINTS,
+                act_state=act_state,
                 # What the drives were told: the reference the board is playing
                 # plus the last accepted residual while armed (as app.c reports
                 # it, so latency_report can time commands here too), NaN while
                 # nothing is being driven.
                 # Modelling the legs (--standing, policy mode), the drives are where they are
                 # told, ramp included - as the board reports it, the ramp's point, not its goal.
-                act_target=((list(pos) if (self.standing or policy) else
-                             [r + 2.0 * math.pi * x for r, x in zip(ref, self.residual)])
-                            if safety == P.SAFETY_ARMED else [float("nan")] * P.NUM_JOINTS),
+                act_target=target,
                 gains_seq=self.gains_seq,
                 # Every drive reporting, telemetry and heartbeat. The synthetic
                 # template's own act_flags are deliberately distinct per joint
                 # (to catch a field swap) and mark one drive silent.
-                act_flags=[P.ACT_TELEM_FRESH | P.ACT_HB_FRESH] * P.NUM_JOINTS,
+                act_flags=act_flags,
                 stream_flags=stream,
                 act_error=errors, **extra))
             try:
@@ -435,11 +452,15 @@ def main(argv=None) -> int:
     ap.add_argument("--standing", action="store_true",
                     help="a robot on its feet with a converged estimator, the soft start "
                          "moving its legs - as --gait, on the synthetic stride")
+    ap.add_argument("--dead", default="",
+                    help="comma-separated joint names whose drives are off: only BACK TO "
+                         "STANDING arms, and only the others")
     a = ap.parse_args(argv)
 
     board = FakeBoard(a.link, error_at=a.error_at, gait=a.gait,
                       ankle_offset_deg=a.ankle_offset, tilt_after_walk=a.tilt_after_walk,
-                      feet_up=a.feet_up, standing=a.standing)
+                      feet_up=a.feet_up, standing=a.standing,
+                      dead=[n for n in a.dead.split(",") if n])
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: board.stop())
     print(f"fake STM32 streaming 1 kHz on {a.link}\n"

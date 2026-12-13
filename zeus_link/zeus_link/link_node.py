@@ -108,12 +108,14 @@ class LinkNode(Node):
         # builder sets the feet flat before launching; the ankle drives keep no
         # usable zero across a reboot (motor-side encoders through 15:1), so
         # this is done every session, automatically, instead of by a button
-        # that could be forgotten. Retried until both drives report and it is
-        # confirmed; never while armed.
+        # that could be forgotten. Retried until an ankle drive reports and the
+        # zero is confirmed - for each ankle that reports then; never while
+        # armed. An ankle drive that is off is skipped, not waited for.
         self._auto_zero = bool(self.declare_parameter("zero_ankles_on_start", True).value)
         # Until that first zero has happened, every command goes out with
-        # enable false: an arm before it would leave the ankles on whatever
-        # stale zero they came up with, and once armed the zero is refused.
+        # enable false while an ankle is reporting: an arm before it would
+        # leave that ankle on whatever stale zero it came up with, and once
+        # armed the zero is refused.
         self._zero_pending = self._auto_zero
         if self._auto_zero:
             self._auto_zero_timer = self.create_timer(0.5, self._auto_zero_ankles)
@@ -299,10 +301,16 @@ class LinkNode(Node):
             flags |= CMD_ZERO_ANKLES
         if getattr(msg, "return_home", False):
             flags |= CMD_RETURN
-        if msg.enable and self._zero_pending:
+        # Held only while an ankle that IS reporting waits for its zero
+        # (2026-12-13). With both ankle drives off it held every enable for
+        # good - so a robot with one live hip could not even be sent home. A
+        # silent ankle cannot be armed on a stale zero: it has no position, and
+        # the board arms only joints that do.
+        zero_hold = self._zero_pending and bool(self._reporting_ankles())
+        if msg.enable and zero_hold:
             self.get_logger().info("holding enable false until the ankles are zeroed on start",
                                    throttle_duration_sec=2.0)
-        self._send(turns, bool(msg.enable) and not self._stood_down and not self._zero_pending,
+        self._send(turns, bool(msg.enable) and not self._stood_down and not zero_hold,
                    flags)
         self._commands += 1
 
@@ -312,6 +320,14 @@ class LinkNode(Node):
         except Exception as exc:    # serial write on an unplugged board, mostly
             self.get_logger().error(f"USB write failed: {exc}", throttle_duration_sec=1.0)
 
+    def _reporting_ankles(self):
+        """The ankle joints whose drives are reporting now (telemetry fresh)."""
+        pkt = self._link.latest()
+        if pkt is None:
+            return ()
+        return tuple(i for i in (JOINT_INDEX["left_ankle_pitch"], JOINT_INDEX["right_ankle_pitch"])
+                     if pkt.act_flags[i] & ACT_TELEM_FRESH)
+
     def _on_zero_ankles(self, _req, resp):
         """
         Both ankle drives: position := 0. The feet must be flat - this call is
@@ -319,9 +335,11 @@ class LinkNode(Node):
 
         Refused while armed: the board would ignore it anyway, and the frames
         that carry it have enable false, which would stand a running robot
-        down. Succeeds only once the board reports the zeroing done AND both
-        ankles read within half a degree of zero - the drives can drop a
-        command, and "sent" is not "set".
+        down. Succeeds only once the board reports the zeroing done AND every
+        REPORTING ankle reads within half a degree of zero - the drives can
+        drop a command, and "sent" is not "set". An ankle drive that is off is
+        left out (2026-12-13): it has nothing to zero, and requiring it made
+        one dead ankle block the live one. Press it again once that drive is on.
         """
         pkt = self._link.latest()
         if pkt is None:
@@ -331,7 +349,10 @@ class LinkNode(Node):
             resp.success, resp.message = False, "refused: the robot is armed - stand down first"
             return resp
 
-        ankles = (JOINT_INDEX["left_ankle_pitch"], JOINT_INDEX["right_ankle_pitch"])
+        ankles = self._reporting_ankles()
+        if not ankles:
+            resp.success, resp.message = False, "neither ankle drive is reporting - nothing to zero"
+            return resp
         # A rising edge of the flag, then the flag cleared, so a second call
         # makes a second edge.
         for flags in (CMD_ZERO_ANKLES,) * 3 + (0,) * 3:
@@ -349,8 +370,10 @@ class LinkNode(Node):
                     all(math.isfinite(pkt.joint_pos[i]) and abs(pkt.joint_pos[i]) < math.radians(0.5)
                         for i in ankles)):
                 resp.success = True
-                resp.message = ("ankles zeroed: left %+.2f deg, right %+.2f deg"
-                                % tuple(math.degrees(pkt.joint_pos[i]) for i in ankles))
+                resp.message = "ankles zeroed: " + ", ".join(
+                    f"{JOINT_NAMES[i]} {math.degrees(pkt.joint_pos[i]):+.2f} deg" for i in ankles)
+                if len(ankles) < 2:
+                    resp.message += " (the other ankle's drive is off - not zeroed)"
                 self.get_logger().warn(resp.message)
                 return resp
             time.sleep(0.004)
@@ -375,10 +398,18 @@ class LinkNode(Node):
             self._zero_pending = False
             return
         silent = [JOINT_NAMES[i] for i in ankles if not pkt.act_flags[i] & ACT_TELEM_FRESH]
-        if silent:
-            self.get_logger().info("ankle auto-zero waiting for " + ", ".join(silent)
-                                   + " to report (drive powered?)", throttle_duration_sec=5.0)
+        if len(silent) == len(ankles):
+            # Nothing to zero yet - and nothing held for it either (_on_command).
+            self.get_logger().info("ankle auto-zero waiting for an ankle drive to report "
+                                   "(powered?)", throttle_duration_sec=5.0)
             return
+        if silent:
+            # One ankle is off: zero the live one now rather than hold every
+            # arm until both are on (2026-12-13). The other is left for the
+            # ZERO ANKLES button once its drive is up and the foot is flat.
+            self.get_logger().warn("ankle auto-zero: " + ", ".join(silent)
+                                   + " not reporting - zeroing the other one only",
+                                   throttle_duration_sec=5.0)
         before = ", ".join(f"{JOINT_NAMES[i]} {math.degrees(pkt.joint_pos[i]):+.2f}" for i in ankles)
         resp = self._on_zero_ankles(None, Trigger.Response())
         if resp.success:

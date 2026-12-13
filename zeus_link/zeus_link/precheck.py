@@ -13,21 +13,36 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from .nexus_proto import FUSION_INVALID, HEALTH_IMU, SAFETY_FAULT, STREAM_RETURN
+from .nexus_proto import (FUSION_INVALID, HEALTH_IMU, JOINT_NAMES, SAFETY_ARMED, SAFETY_FAULT,
+                          STREAM_RETURN)
 
 
-def return_refusal(enabled: bool, safety, flags: int):
+def return_refusal(enabled: bool, safety, flags: int, joint_pos=None):
     """(ok, message) for a BACK TO STANDING request. Since 2026-11-24 it is
     accepted from ANYWHERE the board can be driven: idle (it arms straight into
     the way back), the ramp, the hold, or the running gait. Refused only with
     no state from the board, or while the board is in a fault - which a STOP
-    has to clear first. `enabled` is kept for the callers' signature."""
+    has to clear first. `enabled` is kept for the callers' signature.
+
+    Since 2026-12-13 it also works with drives missing: out of idle the board
+    arms only the joints that report a position, and lets go of any of those
+    that cannot reach closed loop. `joint_pos` (the packet's, radians) says
+    which those are, so the message can name the ones that will NOT move. With
+    no joint reporting at all there is nothing to drive, and it is refused."""
     if safety is None:
         return False, "no state from the board - nothing to drive back with"
     if safety == SAFETY_FAULT:
         return False, "the board is in a fault - press STOP to clear it, then BACK TO STANDING"
     if flags & STREAM_RETURN:
         return True, "already going back to / at the standing pose"
+    if joint_pos is not None and safety != SAFETY_ARMED:
+        off = [n for n, q in zip(JOINT_NAMES, joint_pos) if not math.isfinite(q)]
+        if len(off) == len(JOINT_NAMES):
+            return False, ("no joint reports a position - nothing to drive back "
+                           "(drives off, CAN down, or the ankles not zeroed)")
+        if off:
+            return True, (f"{len(JOINT_NAMES) - len(off)} of {len(JOINT_NAMES)} joints to zero over 3 s; "
+                          f"no position, so left off: {', '.join(off)}. STOP to idle the drives")
     return True, "every joint to zero over 3 s, from where the legs are now; STOP to idle the drives"
 
 # ---- jammed joint -------------------------------------------------------------

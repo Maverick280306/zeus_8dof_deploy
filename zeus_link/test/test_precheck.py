@@ -120,3 +120,26 @@ def test_tilt_stop_refuses_only_when_it_cannot_see():
     assert "estimator" in tilt_stop_blind(_S(fused_valid=P.FUSION_INVALID))
     assert tilt_stop_blind(_S(quat=(float("nan"), 0.0, 0.0, 0.0))) is not None
     assert tilt_stop_blind(None) is not None
+
+
+def test_return_with_drives_missing_names_the_ones_left_off():
+    """BACK TO STANDING out of idle with drives off (2026-12-13): the board arms
+    only the joints with a position, so the request is accepted and the message
+    names the rest. With no joint reporting there is nothing to drive - refused.
+    Accepting that case would leave the operator waiting on a ramp that never
+    starts."""
+    from zeus_link.precheck import return_refusal
+    nan = float("nan")
+    one_alive = [0.1] + [nan] * (P.NUM_JOINTS - 1)
+    ok, why = return_refusal(False, P.SAFETY_IDLE, 0, one_alive)
+    assert ok and "1 of 8" in why and "right_knee_pitch" in why and "left_hip_pitch" not in why
+
+    ok, why = return_refusal(False, P.SAFETY_IDLE, 0, [nan] * P.NUM_JOINTS)
+    assert not ok and "no joint reports a position" in why
+
+    ok, why = return_refusal(False, P.SAFETY_IDLE, 0, [0.0] * P.NUM_JOINTS)
+    assert ok and "every joint" in why
+
+    # Armed, the board already holds what it holds: not second-guessed here.
+    ok, _ = return_refusal(True, P.SAFETY_ARMED, P.STREAM_GAIT_LIVE, [nan] * P.NUM_JOINTS)
+    assert ok
