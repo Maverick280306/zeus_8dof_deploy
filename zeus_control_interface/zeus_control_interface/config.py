@@ -110,9 +110,14 @@ POLICY_DECIMATION = 5                                         # policy at 250 / 
 # ---- guards (training limits, tightened like the existing stack) -------------------------------
 MAX_TILT_DEG = 20.0                                           # stand down above this (training: 53)
 MIN_BASE_Z = 0.40                                             # m, hip centre (training fall: 0.49)
-ARM_JOINT_TOL_DEG = 5.0                                       # each joint within this of standing ...
+# Release: as close to training's own start as the hold can get (2026-12-14, W14). Training
+# starts upright with every joint within 0.05 rad (2.9 deg) of the standing pose. W14 was released
+# leaning back 6.2 deg with the hips 3-5 deg short - projected gravity 3.8 sigma outside anything
+# training saw - and the policy's first act was to throw both hips 28 deg forward. The old limits
+# (5 deg per joint, 15 deg of tilt) let that through.
+ARM_JOINT_TOL_DEG = 2.5                                       # each joint within this of standing ...
 ARM_ANKLE_TOL_DEG = 10.0                                      # ... ankles 10: the floor sets them
-RELEASE_TILT_DEG = 15.0                                       # upright enough to start walking
+RELEASE_TILT_DEG = 3.0                                        # upright: training starts at 0
 STAND_REF_TOL_DEG = 1.0                                       # the board's standing pose is ours
 
 # ---- the board's policy mode (stm32_zeuss robot_config.c / safety.h), for checks -----------------
