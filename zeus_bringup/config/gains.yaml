@@ -34,14 +34,16 @@
 #     class                    KP     KD   gear   pos_gain   vel_gain
 #     hip pitch, knee         150   12.0   47:1       12.5     1.6042
 #     hip roll                 60    4.0   26:1       15.0     0.9666
-#     ankle pitch              30    1.2   15:1       25.0     0.0335
+#     ankle pitch              30    1.2   15.21:1    25.0     0.03259
 #
 # vel_int is 0 in training - there was no integrator at all, so the 50.0 below
 # is not a smaller version of it, it is a term that did not exist.
 #
 # TYPED IN 2026-11-22, once the encoders were settled: every drive reads the
 # load side EXCEPT the two ankles, which use their commutation encoders through
-# the 15:1 box - so both take N^2 = 225 (vel 0.033510). (The right ankle was on
+# the 15:1 box - so both take N^2 = 225 (vel 0.033510). 2026-12-14: the box is
+# 15.21:1 (the builder), so N^2 = 231.34 and vel 0.032591 - the joint's KD is
+# unchanged. (The right ankle was on
 # a load-side encoder, N = 15 and vel 0.50265, until later that day.) Same values as g_drive_gains in
 # stm32_zeuss/Appli/App/robot_config.c, which is what the board arms with.
 #
@@ -53,8 +55,8 @@ joints:
   left_hip_pitch:    {pos: 12.5, vel: 1.60420,  vel_int: 0.0}
   left_hip_roll:     {pos: 15.0, vel: 0.96664,  vel_int: 0.0}
   left_knee_pitch:   {pos: 12.5, vel: 1.60420,  vel_int: 0.0}
-  left_ankle_pitch:  {pos: 25.0, vel: 0.033510, vel_int: 0.0}
+  left_ankle_pitch:  {pos: 25.0, vel: 0.032591, vel_int: 0.0}
   right_hip_pitch:   {pos: 12.5, vel: 1.60420,  vel_int: 0.0}
   right_hip_roll:    {pos: 15.0, vel: 0.96664,  vel_int: 0.0}
   right_knee_pitch:  {pos: 12.5, vel: 1.60420,  vel_int: 0.0}
-  right_ankle_pitch: {pos: 25.0, vel: 0.033510, vel_int: 0.0}
+  right_ankle_pitch: {pos: 25.0, vel: 0.032591, vel_int: 0.0}
