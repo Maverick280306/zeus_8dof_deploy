@@ -20,3 +20,12 @@ zeus_link:
     # (see zeus_rerun/README.md). A full disk stops the recording, never the robot.
     record: true
     record_dir: ~/zeus_logs
+
+    # The last angle of each joint that reads its MOTOR encoder (the right hip
+    # roll since 2026-12-14), kept across power cycles. Each time its drive
+    # appears, it must read within joint_memory_tol_deg of that, or arming is
+    # refused - it powered up away from zero and reads a whole motor turn
+    # (13.85 deg) off. See zeus_link/joint_memory.py. "" turns it off.
+    joint_memory_file: ~/.zeus/joint_memory.json
+    joint_memory_joints: [right_hip_roll]
+    joint_memory_tol_deg: 3.0

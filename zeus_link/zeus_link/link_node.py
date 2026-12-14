@@ -52,6 +52,7 @@ from zeus_msgs.msg import NexusCommand, NexusState
 from .convert import (POLICY_RESIDUAL_LIMIT_TURNS, RESIDUAL_LIMIT_TURNS, fill_state_msg,
                       joint_state_arrays, names_of, residual_rad_to_turns)
 from .flight_log import FlightRecorder, default_path, make_room
+from .joint_memory import JointMemory
 from .nexus_link import NexusLink
 from .nexus_proto import (ACT_TELEM_FRESH, CMD_HOLD, CMD_POLICY, CMD_RETURN, CMD_ZERO_ANKLES, HEALTH_NAMES, JOINT_INDEX, JOINT_NAMES,
                           NUM_JOINTS, PROTO_VERSION, SAFETY_ARMED, SAFETY_NAMES,
@@ -104,6 +105,19 @@ class LinkNode(Node):
         self.create_service(Trigger, "zeus/resume", self._on_resume)
         self.create_service(SetGains, "zeus/set_gains", self._on_set_gains)
         self.create_service(Trigger, "zeus/zero_ankles", self._on_zero_ankles)
+        self.create_service(Trigger, "zeus/accept_joint_angles", self._on_accept_joint_angles)
+        # Last angle of each motor-encoder joint, across power cycles - see
+        # joint_memory.py. Off unless a file is given (link.yaml gives one on
+        # the robot; tests and the fake board run without it).
+        mem_file = str(self.declare_parameter("joint_memory_file", "").value)
+        mem_joints = list(self.declare_parameter("joint_memory_joints", ["right_hip_roll"]).value)
+        mem_tol = float(self.declare_parameter("joint_memory_tol_deg", 3.0).value)
+        self._memory = (JointMemory(mem_file, mem_joints, list(JOINT_NAMES), math.radians(mem_tol))
+                        if mem_file else None)
+        if self._memory is not None:
+            last = ", ".join(f"{k} {math.degrees(v):+.2f} deg" for k, v in self._memory.stored.items())
+            self.get_logger().info(f"joint memory {self._memory.path}: "
+                                   + (last or "nothing stored yet - the first reading is taken"))
         # Whatever the ankles read when this node starts IS their zero. The
         # builder sets the feet flat before launching; the ankle drives keep no
         # usable zero across a reboot (motor-side encoders through 15:1), so
@@ -218,6 +232,10 @@ class LinkNode(Node):
                     self._js_pub.publish(js)
 
                 self._log_changes(pkt)
+                if self._memory is not None:
+                    fresh = [bool(f & ACT_TELEM_FRESH) for f in pkt.act_flags]
+                    for line in self._memory.update(pkt.joint_pos, fresh, now):
+                        self.get_logger().error(line)
             except Exception as exc:    # noqa: BLE001 - logged, and the stream goes on
                 if self._stop.is_set() or not rclpy.ok():
                     break               # shutting down: the context went first
@@ -310,8 +328,13 @@ class LinkNode(Node):
         if msg.enable and zero_hold:
             self.get_logger().info("holding enable false until the ankles are zeroed on start",
                                    throttle_duration_sec=2.0)
-        self._send(turns, bool(msg.enable) and not self._stood_down and not zero_hold,
-                   flags)
+        # A motor-encoder joint that powered up a turn off (joint_memory.py).
+        mem_hold = self._memory is not None and self._memory.blocking()
+        if msg.enable and mem_hold:
+            self.get_logger().error("holding enable false: " + self._memory.why(),
+                                    throttle_duration_sec=2.0)
+        self._send(turns, bool(msg.enable) and not self._stood_down and not zero_hold
+                   and not mem_hold, flags)
         self._commands += 1
 
     def _send(self, turns, enable: bool, flags: int = 0) -> None:
@@ -418,6 +441,19 @@ class LinkNode(Node):
             self.get_logger().warn(f"ANKLES ZEROED ON START (they read {before} deg) - "
                                    "the feet must have been flat")
 
+    def _on_accept_joint_angles(self, _req, resp):
+        pkt = self._link.latest()
+        if self._memory is None:
+            resp.success, resp.message = False, "joint memory is off (no joint_memory_file)"
+        elif pkt is None:
+            resp.success, resp.message = False, "no state from the board yet"
+        elif pkt.safety_state == SAFETY_ARMED:
+            resp.success, resp.message = False, "refused: the robot is armed"
+        else:
+            resp.success, resp.message = True, self._memory.accept(pkt.joint_pos)
+            self.get_logger().warn("joint memory: " + resp.message)
+        return resp
+
     def _on_stand_down(self, _req, resp):
         self._stood_down = True
         self._send([0.0] * NUM_JOINTS, enable=False)
@@ -472,6 +508,13 @@ class LinkNode(Node):
         return resp
 
     def _on_resume(self, _req, resp):
+        # Every GUI button that arms calls this first, so a refusal here is
+        # what the operator SEES - not a robot that silently never arms.
+        if self._memory is not None and self._memory.blocking():
+            resp.success = False
+            resp.message = self._memory.why()
+            self.get_logger().error("resume refused: " + resp.message)
+            return resp
         self._stood_down = False
         resp.success = True
         resp.message = "enable is passed through again"
