@@ -115,7 +115,10 @@ MIN_BASE_Z = 0.40                                             # m, hip centre (t
 # leaning back 6.2 deg with the hips 3-5 deg short - projected gravity 3.8 sigma outside anything
 # training saw - and the policy's first act was to throw both hips 28 deg forward. The old limits
 # (5 deg per joint, 15 deg of tilt) let that through.
-ARM_JOINT_TOL_DEG = 2.5                                       # each joint within this of standing ...
+# 4.0 since 2026-12-15 (the builder's call): with the gantry slack the hold reached 0.5-1.3 deg on
+# most joints, but the right knee stalls 3.7 deg short (its spring sees ~4 % of the motor's torque -
+# suspected drive-train slip) and the left hip 2.8. Training starts within 2.9 deg; 4 is 1.4x that.
+ARM_JOINT_TOL_DEG = 4.0                                       # each joint within this of standing ...
 ARM_ANKLE_TOL_DEG = 10.0                                      # ... ankles 10: the floor sets them
 RELEASE_TILT_DEG = 3.0                                        # upright: training starts at 0
 STAND_REF_TOL_DEG = 1.0                                       # the board's standing pose is ours
