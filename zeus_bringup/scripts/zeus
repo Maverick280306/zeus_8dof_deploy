@@ -395,9 +395,10 @@ def cmd_imu_level(args) -> int:
 
 def cmd_gui(args) -> int:
     """Print the GUI's address, key included."""
-    from zeus_link.gui_key import gui_url
+    from zeus_link.gui_key import gui_url, view_url
     print(gui_url(args.port))
     print("open it in a browser on the laptop; the robot launch must be running")
+    print(f"display (read-only, no buttons - for a screen visitors can see):\n{view_url(args.port)}")
     return 0
 
 

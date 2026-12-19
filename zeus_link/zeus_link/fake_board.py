@@ -366,7 +366,14 @@ class FakeBoard:
                              # The IMU tips with it: the stored gait's tilt stop
                              # reads the accelerometer and gyro, not quat.
                              imu_accel=([-9.81 * math.sin(2 * h), 0.0, 9.81 * math.cos(2 * h)]
-                                        if tipped else [0.0, 0.0, 9.81]))
+                                        if tipped else [0.0, 0.0, 9.81]),
+                             # Standing still means NOT turning and not moving. The
+                             # synthetic defaults (0.37 rad/s, 0.4 m/s: every field
+                             # distinct) never let the commander's auto-level
+                             # (obs_adapter.Leveler, 2026-12-19) see a still robot, so
+                             # the hold never became ready and WALK was refused.
+                             gyro=[0.0, 0.0, 0.0], imu_gyro=[0.0, 0.0, 0.0],
+                             vel_hdg=[0.0, 0.0, 0.0])
             pos = list(pos)
             pos[P.JOINT_INDEX["right_ankle_pitch"]] += self.ankle_offset
             if self.standing or policy:

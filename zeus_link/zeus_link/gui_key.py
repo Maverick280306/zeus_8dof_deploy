@@ -7,6 +7,9 @@ environment. See gui_node.py for why there is a key at all.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import os
 import secrets
 import socket
@@ -34,3 +37,20 @@ def stable_key(path: str = KEY_FILE) -> str:
 
 def gui_url(port: int = 8080, key: Optional[str] = None) -> str:
     return f"http://{socket.gethostname()}.local:{port}/?key={key or stable_key()}"
+
+
+def view_key(key: str) -> str:
+    """The read-only key for the display page (/view), derived from the GUI key.
+
+    The display goes on a screen visitors can reach. With the operator's key
+    in its address, anyone could edit /view to / and have START. This key
+    opens only what the display reads - no button works with it. Derived, not
+    stored: it changes when the GUI key does, and there is no second file.
+    """
+    mac = hmac.new(key.encode(), b"nexus-view", hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).decode()[:16]
+
+
+def view_url(port: int = 8080, key: Optional[str] = None) -> str:
+    return (f"http://{socket.gethostname()}.local:{port}/view"
+            f"?key={view_key(key or stable_key())}")

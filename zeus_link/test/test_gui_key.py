@@ -30,3 +30,13 @@ def test_deleting_the_file_changes_the_key(tmp_path):
     k1 = stable_key(p)
     os.remove(p)
     assert stable_key(p) != k1
+
+
+def test_the_display_key_opens_nothing_the_operator_key_does():
+    # The display page's address goes on a screen visitors see. If its key
+    # were the operator's, editing /view to / would give them START.
+    from zeus_link.gui_key import view_key
+    k = "operator-key-123"
+    assert view_key(k) != k
+    assert view_key(k) == view_key(k)          # stable: a bookmarked display keeps working
+    assert view_key("another-key") != view_key(k)

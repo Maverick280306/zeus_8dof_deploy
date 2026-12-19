@@ -1,0 +1,170 @@
+<!doctype html>
+<!--
+  Nexus Control - the read-only display. For a screen visitors can see.
+
+  Opened with the DISPLAY key (gui_key.view_key), which reads the streams and
+  nothing else: there are no buttons here, and the server refuses every
+  button's request made with this key anyway. The operator keeps the control
+  page (/) on their own laptop. `zeus gui` prints both addresses.
+-->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Control · Live</title>
+<style>
+:root{--bg:#0a0e13;--panel:#0f151c;--panel2:#131b24;--line:#1e2833;--ink:#dce6ee;--dim:#7d8d9c;
+--ok:#3fb27f;--warn:#e0a83a;--fail:#e5534b;--acc:#5ab4e5;--hold:#9b7be0;--sky:#17344d;--ground:#2b2219;
+--mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+overflow:hidden;display:grid;grid-template-rows:auto 1fr}
+header{display:flex;align-items:center;gap:22px;padding:14px 24px;border-bottom:1px solid var(--line);
+background:linear-gradient(180deg,#0e151d,#0a0e13)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand svg{width:34px;height:34px}
+h1{font-size:22px;margin:0;letter-spacing:.36em;font-weight:800}
+h1 span{font-weight:300;color:var(--acc);letter-spacing:.26em}
+.sub{font:11px var(--mono);color:var(--dim);letter-spacing:.16em;text-transform:uppercase}
+.right{margin-left:auto;display:flex;gap:26px;align-items:center;font:13px var(--mono);color:var(--dim);letter-spacing:.08em}
+.right b{color:var(--ink);font-weight:600;margin-left:8px;font-variant-numeric:tabular-nums}
+.live{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ok);letter-spacing:.2em}
+.live i{width:10px;height:10px;border-radius:50%;background:var(--ok);animation:pulse 1.6s infinite}
+.live.off{color:var(--fail)}.live.off i{background:var(--fail);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,178,127,.55)}70%{box-shadow:0 0 0 10px rgba(63,178,127,0)}100%{box-shadow:0 0 0 0 rgba(63,178,127,0)}}
+@media (prefers-reduced-motion:reduce){.live i{animation:none}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
+.viewport{position:relative;min-height:0;background:radial-gradient(ellipse at 50% 88%,#152637 0,#0b1118 68%)}
+.state{position:absolute;top:22px;left:28px;pointer-events:none}
+.state small{display:block;font:12px var(--mono);letter-spacing:.24em;color:var(--dim);text-transform:uppercase}
+.state b{display:block;font-size:52px;font-weight:800;letter-spacing:.08em;line-height:1.1;transition:color .3s}
+.state b.walk{color:var(--ok);text-shadow:0 0 30px rgba(63,178,127,.35)}
+.state b.stand{color:var(--acc)}.state b.idle{color:var(--ink)}.state b.alert{color:var(--warn)}
+.legend{position:absolute;bottom:20px;left:28px;font:12px var(--mono);letter-spacing:.1em;color:var(--dim);text-transform:uppercase;display:flex;gap:18px;pointer-events:none}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.legend .r{background:#8e9aa6}.legend .g{border:1px solid var(--acc);background:rgba(90,180,229,.2)}
+.corner{position:absolute;width:24px;height:24px;border-color:rgba(90,180,229,.5);border-style:solid;pointer-events:none}
+.corner.a{top:10px;left:10px;border-width:2px 0 0 2px}.corner.b{top:10px;right:10px;border-width:2px 2px 0 0}
+.corner.c{bottom:10px;left:10px;border-width:0 0 2px 2px}.corner.d{bottom:10px;right:10px;border-width:0 2px 2px 0}
+#v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:13px var(--mono);color:var(--dim);pointer-events:none}
+aside{border-left:1px solid var(--line);background:rgba(15,21,28,.85);padding:20px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+h2{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.18em;color:var(--dim);margin:0}
+#horizon{width:100%;aspect-ratio:1;max-width:300px;align-self:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cell{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.cell small{display:block;font:10px var(--mono);letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+.cell b{font:600 24px var(--mono);font-variant-numeric:tabular-nums}
+.joints{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;font:12px var(--mono)}
+.joints span{color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.joints em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:58px}
+.bar{position:relative;height:8px;background:var(--panel2);border:1px solid var(--line);border-radius:2px}
+.bar .z{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--line)}
+.bar .a{position:absolute;top:0;bottom:0;background:var(--acc);border-radius:1px}
+.bar .t{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);display:none}
+.feet{display:flex;gap:10px}
+.feet div{flex:1;text-align:center;padding:8px;border:1px solid var(--line);border-radius:4px;font:600 12px var(--mono);letter-spacing:.12em;color:var(--dim);transition:all .15s}
+.feet div.on{color:#06150e;background:var(--ok);border-color:var(--ok);box-shadow:0 0 16px rgba(63,178,127,.35)}
+@media (max-width:1000px){main{grid-template-columns:1fr}aside{border-left:0;border-top:1px solid var(--line)}body{overflow:auto}.viewport{min-height:60vh}}
+</style></head><body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14L16 30 4 23V9z" fill="none" stroke="#5ab4e5" stroke-width="2"/>
+    <circle cx="16" cy="16" r="3.2" fill="#5ab4e5"/><path d="M16 16 16 6M16 16 24.5 21M16 16 7.5 21" stroke="#5ab4e5" stroke-width="1.6"/></svg>
+    <div><h1>NEXUS <span>CONTROL</span></h1><div class="sub">Zeus · 8-DOF bipedal robot · RL locomotion</div></div>
+  </div>
+  <div class="right">
+    <span class="live off" id="live"><i></i><span id="livet">NO SIGNAL</span></span>
+    <span>LINK<b id="rate">—</b></span>
+    <span>CONTROL LOOP<b>1 kHz</b></span>
+    <span>RUN T+<b id="run">—</b></span>
+    <span id="clock"></span>
+  </div>
+</header>
+<main>
+  <div class="viewport" id="v3">
+    <div id="v3msg">starting the 3D view…</div>
+    <i class="corner a"></i><i class="corner b"></i><i class="corner c"></i><i class="corner d"></i>
+    <div class="state"><small>status</small><b id="state" class="idle">—</b><small id="statesub"></small></div>
+    <div class="legend"><span><i class="r"></i>measured</span><span><i class="g"></i>commanded</span><span>live from the robot · 1 kHz sensors</span></div>
+  </div>
+  <aside>
+    <h2>Torso attitude</h2>
+    <canvas id="horizon"></canvas>
+    <div class="grid">
+      <div class="cell"><small>pitch</small><b id="p">—</b></div>
+      <div class="cell"><small>roll</small><b id="r">—</b></div>
+      <div class="cell"><small>height</small><b id="h">—</b></div>
+      <div class="cell"><small>speed</small><b id="v">—</b></div>
+    </div>
+    <h2>Foot contact</h2>
+    <div class="feet"><div id="fl">LEFT</div><div id="fr">RIGHT</div></div>
+    <h2>Joints</h2>
+    <div class="joints" id="joints"></div>
+  </aside>
+</main>
+<script type="module">
+const key = new URLSearchParams(location.search).get("key") || "";
+const $ = id => document.getElementById(id);
+const NAMES = ["L hip pitch", "L hip roll", "L knee", "L ankle", "R hip pitch", "R hip roll", "R knee", "R ankle"];
+$("joints").innerHTML = NAMES.map((n, i) => `<span>${n}</span><div class="bar"><i class="z"></i><i class="a" id="ja${i}"></i><i class="t" id="jt${i}"></i></div><em id="jv${i}">—</em>`).join("");
+const sg = (v, d = 1) => (v >= 0 ? "+" : "") + v.toFixed(d) + "°";
+const hms = s => { s = Math.max(0, Math.floor(s));
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], {hour12: false}); }, 1000);
+
+// What a visitor reads: what the robot is doing, in a word.
+function stateOf(S) {
+  if (!S.link || !S.link.connected) return ["NO SIGNAL", "alert", "waiting for the robot"];
+  const m = S.commander && S.commander.mode, armed = S.board && S.board.safety === "ARMED";
+  if (m === "walking" || m === "gait_walking") return ["WALKING", "walk", m === "walking" ? "learned policy in control" : "stored gait"];
+  if (["holding", "ready", "gait_holding", "home"].includes(m)) return ["STANDING", "stand", "balanced, holding pose"];
+  if (["arming", "ramping", "gait_arming", "gait_ramping", "returning"].includes(m)) return ["RISING", "stand", "moving to the standing pose"];
+  if (m === "fallen") return ["STOPPED", "alert", "safety stop"];
+  if (armed) return ["ACTIVE", "stand", ""];
+  return ["STANDBY", "idle", "motors idle"];
+}
+
+const es = new EventSource("/events?key=" + encodeURIComponent(key));
+es.onmessage = ev => {
+  const S = JSON.parse(ev.data);
+  const on = S.link && S.link.connected;
+  $("live").className = "live" + (on ? "" : " off");
+  $("livet").textContent = on ? "LIVE" : "NO SIGNAL";
+  $("rate").textContent = on ? Math.round(S.link.rate_hz) + " Hz" : "—";
+  $("run").textContent = S.run ? hms(S.run.duration_s) : "—";
+  const [t, c, sub] = stateOf(S);
+  $("state").textContent = t; $("state").className = c; $("statesub").textContent = sub;
+  const E = S.estimator || {};
+  $("h").textContent = E.height != null ? E.height.toFixed(2) + " m" : "—";
+  $("v").textContent = E.vel && E.vel[1] != null ? Math.abs(E.vel[1]).toFixed(2) + " m/s" : "—";
+};
+
+const msg = t => { $("v3msg").textContent = t; };
+const RANGE = 90;                                  // the bars span +/-90 deg
+const pct = d => 50 + Math.max(-50, Math.min(50, d / RANGE * 50));
+try {
+  const m = await import("/static/nexus3d.js?key=" + encodeURIComponent(key));
+  const view = window.nexusView = await new m.RobotView($("v3"), {autoRotate: true, onStatus: msg}).init(key);
+  m.drawHorizon($("horizon"), 0, 0, 3, false);
+  m.poseStream(key, P => {
+    view.push(P);
+    const live = P.src !== "none";
+    m.drawHorizon($("horizon"), P.tilt[0], P.tilt[1], 3, live);
+    $("p").textContent = live ? sg(P.tilt[0]) : "—";
+    $("r").textContent = live ? sg(P.tilt[1]) : "—";
+    $("fl").className = P.c[0] ? "on" : ""; $("fr").className = P.c[1] ? "on" : "";
+    P.q.forEach((q, i) => {
+      const a = $("ja" + i), tm = $("jt" + i);
+      if (q === null) { a.style.width = "0"; $("jv" + i).textContent = "—"; return; }
+      const d = q * 180 / Math.PI, x = pct(d);
+      a.style.left = Math.min(50, x) + "%"; a.style.width = Math.abs(x - 50) + "%";
+      $("jv" + i).textContent = sg(d);
+      const t = P.t[i];
+      tm.style.display = t === null ? "none" : "block";
+      if (t !== null) tm.style.left = `calc(${pct(t * 180 / Math.PI)}% - 1px)`;
+    });
+  });
+} catch (e) {
+  msg("3D view unavailable: " + e.message);
+}
+</script>
+</body></html>

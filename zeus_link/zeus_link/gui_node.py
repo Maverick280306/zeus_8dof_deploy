@@ -46,8 +46,21 @@ What it does, and what it deliberately does not:
     prints the address; delete the file to change the key; the `key`
     parameter overrides it.
 
-Python standard library only - http.server and Server-Sent Events - so nothing
-has to be installed on the Pi.
+  * NEXUS CONTROL, 2026-12-19: the page's look, a live 3D model of the robot
+    (web/nexus3d.js: the installed URDF's CAD posed at the measured joints and
+    springs, the commanded pose as a ghost, feet lit while their switches are
+    pressed) and an attitude indicator showing the tilt the walk check sees
+    (pose_view.py). Both read /pose, 25 frames a second. If WebGL or the model
+    fails, the view's box says so and nothing else on the page changes.
+  * /view, a read-only display for a screen visitors can see: the same 3D
+    model, horizon and status, no buttons. Its address carries a second,
+    DERIVED key (gui_key.view_key) that opens only the display and the
+    streams it reads; every button's request with it is refused, and the
+    operator key is stripped from what it is sent.
+
+Python standard library and numpy only - http.server and Server-Sent Events -
+so nothing has to be installed on the Pi. three.js is vendored in web/ (r169,
+MIT), so the page works on a network with no internet.
 """
 
 from __future__ import annotations
@@ -79,7 +92,10 @@ from .tilt import ImuTilt, accel_tilt, legs_tilt
 from .nexus_proto import (FUSION_OK, HEALTH_NAMES, JOINT_NAMES, SAFETY_ARMED, SAFETY_NAMES,
                           SPRING_NAMES, STREAM_ANKLES_ZEROED, STREAM_ARM_BLOCKED, STREAM_HOLD,
                           STREAM_RAMP, STREAM_RETURN)
-from .gui_key import gui_url, stable_key
+from .gui_key import gui_url, stable_key, view_key, view_url
+from .pose_view import pose_frame
+from .tilt import quat_tilt
+from .web_model import ModelCache
 from .odrive_names import axis_state_name, error_names
 from .qos import STATE_QOS
 
@@ -90,6 +106,11 @@ HEARTBEAT_LOSS_S = 1.5
 WINDOW = 50                 # zeus/state_viz samples kept for freshness, ~1 s at 50 Hz
 SERVICE_TIMEOUT_S = 3.0
 GRAVITY = 9.81
+POSE_PERIOD_S = 0.04        # /pose at 25 Hz: the 3D view and the horizon (pose_view.py)
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+# What /static serves, and nothing else: no path from the request reaches the
+# filesystem, so ../ tricks have nothing to work with.
+STATIC = {"three.module.min.js": "text/javascript", "nexus3d.js": "text/javascript"}
 
 
 def _deg(v: float) -> Optional[float]:
@@ -102,6 +123,10 @@ class GuiNode(Node):
         super().__init__("zeus_gui")
         self.port = int(self.declare_parameter("port", 8080).value)
         self.key = str(self.declare_parameter("key", "").value) or stable_key()
+        self.view_key = view_key(self.key)
+        # The 3D view's model, built from the installed URDF in a thread (a few
+        # seconds on the Pi the first time, then cached): web_model.py.
+        self.model = ModelCache().start()
 
         self.lock = threading.Lock()
         self.state: Optional[NexusState] = None
@@ -141,6 +166,7 @@ class GuiNode(Node):
         self.url = gui_url(self.port, self.key)
         self.get_logger().warn(f"GUI: {self.url}   (the same every launch; "
                                "`ros2 run zeus_bringup zeus gui` prints it)")
+        self.get_logger().info(f"display, read-only: {view_url(self.port, self.key)}")
         self.event("GUI started")
 
     # ---- inputs --------------------------------------------------------------
@@ -305,6 +331,17 @@ class GuiNode(Node):
 
     # ---- the picture ---------------------------------------------------------
 
+    def pose(self) -> Optional[dict]:
+        """The /pose frame (pose_view.py), or None with no fresh state."""
+        now = time.monotonic()
+        with self.lock:
+            s, age = self.state, now - self.state_t
+            imu = self.imu_tilt.pitch_roll()
+            level = (self.commander or {}).get("level")
+        if s is None or age > 1.0:
+            return None
+        return pose_frame(s, quat_tilt(s.quat), imu, level)
+
     def snapshot(self) -> dict:
         now = time.monotonic()
         with self.lock:
@@ -332,7 +369,8 @@ class GuiNode(Node):
         enc = [sum((e >> i) & 1 for _, e in win) / n for i in range(len(SPRING_NAMES))]
         health = [name for b, name in HEALTH_NAMES.items() if s.health & b]
 
-        out["link"] = dict(connected=True, rate_hz=round(rate, 1), age_ms=round(1000 * st_age))
+        out["link"] = dict(connected=True, rate_hz=round(rate, 1), age_ms=round(1000 * st_age),
+                           board_uptime_s=round(int(s.seq) / 1000.0, 1))
         sf = s.stream_flags
         soft = ("RETURN" if sf & STREAM_RETURN and sf & STREAM_RAMP else
                 "HOME" if sf & STREAM_RETURN else
@@ -410,10 +448,32 @@ def make_handler(node: GuiNode):
         def log_message(self, *_a):
             pass
 
-        def _authorised(self) -> bool:
+        def _access(self) -> Optional[str]:
+            """"operator" (everything), "view" (the read-only display), or None.
+
+            The view key (gui_key.view_key) reads the display's streams and
+            files; it never presses a button and never sees the operator key.
+            """
             q = parse_qs(urlparse(self.path).query)
             got = self.headers.get("X-Zeus-Key") or (q.get("key") or [""])[0]
-            return secrets.compare_digest(got, node.key)
+            if secrets.compare_digest(got, node.key):
+                return "operator"
+            if secrets.compare_digest(got, node.view_key):
+                return "view"
+            return None
+
+        def _authorised(self) -> bool:
+            return self._access() == "operator"
+
+        def _bytes(self, data: bytes, ctype: str, cache: bool = False) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            # three.js and the model are big and change only with a deploy:
+            # let the browser keep them for the session. Pages never.
+            self.send_header("Cache-Control", "private, max-age=3600" if cache else "no-store")
+            self.end_headers()
+            self.wfile.write(data)
 
         def _json(self, code: int, body: dict) -> None:
             data = json.dumps(body).encode()
@@ -424,34 +484,65 @@ def make_handler(node: GuiNode):
             self.end_headers()
             self.wfile.write(data)
 
+        def _snapshot(self, access: str) -> dict:
+            snap = node.snapshot()
+            if access != "operator":
+                snap.pop("url", None)            # the operator key, in the address
+            return snap
+
+        def _stream(self, make, period: float) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                while rclpy.ok():
+                    body = make()
+                    if body is not None:
+                        self.wfile.write(b"data: " + json.dumps(body).encode() + b"\n\n")
+                        self.wfile.flush()
+                    time.sleep(period)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
         def do_GET(self):
             path = urlparse(self.path).path
-            if not self._authorised():
+            access = self._access()
+            # The display key reaches the display and what it reads, nothing else.
+            if access is None or (access == "view" and path == "/"):
                 self._json(403, dict(error="wrong or missing key: open the address the "
                                            "GUI printed in the launch log"))
                 return
             if path == "/":
-                data = PAGE.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
+                self._bytes(PAGE.encode(), "text/html; charset=utf-8")
+            elif path == "/view":
+                with open(os.path.join(WEB_DIR, "view.html"), "rb") as f:
+                    self._bytes(f.read(), "text/html; charset=utf-8")
+            elif path.startswith("/static/"):
+                name = path[len("/static/"):]
+                if name == "model.bin":
+                    if node.model.blob is not None:
+                        self._bytes(node.model.blob, "application/octet-stream", cache=True)
+                    else:
+                        msg = (f"3D model unavailable: {node.model.error}" if node.model.error
+                               else "building the 3D model on the robot (first start only)…")
+                        data = msg.encode()
+                        self.send_response(500 if node.model.error else 503)
+                        self.send_header("Content-Type", "text/plain; charset=utf-8")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                elif name in STATIC:
+                    with open(os.path.join(WEB_DIR, name), "rb") as f:
+                        self._bytes(f.read(), STATIC[name], cache=name.startswith("three"))
+                else:
+                    self._json(404, dict(error="not found"))
             elif path == "/api/state":
-                self._json(200, node.snapshot())
+                self._json(200, self._snapshot(access))
             elif path == "/events":
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                try:
-                    while rclpy.ok():
-                        self.wfile.write(b"data: " + json.dumps(node.snapshot()).encode() + b"\n\n")
-                        self.wfile.flush()
-                        time.sleep(0.1)
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
+                self._stream(lambda: self._snapshot(access), 0.1)
+            elif path == "/pose":
+                self._stream(node.pose, POSE_PERIOD_S)
             else:
                 self._json(404, dict(error="not found"))
 
@@ -520,52 +611,102 @@ def main(args=None) -> None:
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zeus Control</title>
+<title>Nexus Control</title>
 <style>
-:root{--bg:#0f1214;--panel:#171b1e;--line:#262c30;--ink:#e6e9ea;--dim:#8b949a;
---ok:#3fb27f;--warn:#e0a83a;--fail:#e5534b;--acc:#4ea1d3;--hold:#9b7be0}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
-font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 16px;
-border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
-h1{font-size:16px;margin:0;letter-spacing:.04em}
-.pill{padding:3px 10px;border-radius:99px;font-weight:600;font-size:13px;background:var(--line)}
+:root{--bg:#0a0e13;--panel:#0f151c;--panel2:#131b24;--line:#1e2833;--ink:#dce6ee;--dim:#7d8d9c;
+--ok:#3fb27f;--warn:#e0a83a;--fail:#e5534b;--acc:#5ab4e5;--hold:#9b7be0;--sky:#17344d;--ground:#2b2219;
+--mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+background-image:radial-gradient(ellipse at 50% -20%,#12202d 0,transparent 60%),
+linear-gradient(rgba(90,180,229,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(90,180,229,.035) 1px,transparent 1px);
+background-size:auto,32px 32px,32px 32px;background-attachment:fixed}
+header{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:10px 16px;
+border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(10,14,19,.92);backdrop-filter:blur(6px);z-index:5}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:26px;height:26px}
+h1{font-size:17px;margin:0;letter-spacing:.32em;font-weight:800}
+h1 span{font-weight:300;color:var(--acc);letter-spacing:.24em}
+.sub{font:11px var(--mono);color:var(--dim);letter-spacing:.12em;text-transform:uppercase}
+.telemetry{display:flex;gap:16px;margin-left:auto;font:12px var(--mono);color:var(--dim);flex-wrap:wrap}
+.telemetry b{color:var(--ink);font-weight:600;margin-left:6px}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;
+box-shadow:0 0 0 0 rgba(63,178,127,.6);animation:pulse 1.6s infinite}
+.live-dot.off{background:var(--fail);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,178,127,.55)}70%{box-shadow:0 0 0 8px rgba(63,178,127,0)}100%{box-shadow:0 0 0 0 rgba(63,178,127,0)}}
+@media (prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.pill{padding:3px 10px;border-radius:4px;font:600 12px var(--mono);letter-spacing:.08em;background:var(--line)}
 .ARMED{background:var(--fail);color:#fff}.IDLE{background:var(--ok);color:#06150e}
 .FAULT{background:var(--warn);color:#1b1300}.BOOT{background:var(--line)}
 .RAMP{background:var(--acc);color:#04121b}.HOLD{background:var(--hold);color:#120a24}
 .RETURN{background:var(--acc);color:#04121b}.HOME{background:var(--ok);color:#06150e}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px 16px}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
-section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
-h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;min-width:0}
+h2{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--dim);margin:0 0 8px}
 .controls{display:flex;gap:10px;flex-wrap:wrap}
-button{font:600 15px system-ui,sans-serif;padding:12px 18px;border-radius:8px;border:0;cursor:pointer}
-button:disabled{opacity:.35;cursor:not-allowed}button:focus-visible{outline:3px solid var(--acc)}
+button{font:700 14px system-ui,sans-serif;letter-spacing:.06em;padding:12px 18px;border-radius:5px;border:0;cursor:pointer;
+transition:filter .12s,transform .06s}
+button:hover:not(:disabled){filter:brightness(1.12)}button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.3;cursor:not-allowed}button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #start{background:var(--acc);color:#04121b}#walk{background:var(--ok);color:#06150e}
-#zero{background:var(--line);color:var(--ink)}
+#zero{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
 #back{background:var(--hold);color:#120a24}
 .gait{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;
 border-top:1px solid var(--line)}
-#ghold,#gwalk{background:var(--panel);color:var(--warn);border:2px solid var(--warn)}
-#stop{background:var(--fail);color:#fff;font-size:20px;padding:16px 36px;margin-left:auto}
-.mode{font-size:22px;font-weight:700;margin:8px 0 2px}.dim{color:var(--dim)}
+#ghold,#gwalk{background:transparent;color:var(--warn);border:2px solid var(--warn)}
+#stop{background:var(--fail);color:#fff;font-size:20px;padding:16px 40px;margin-left:auto;letter-spacing:.14em;
+box-shadow:0 0 0 1px rgba(229,83,75,.4),0 0 24px rgba(229,83,75,.25)}
+.mode{font-size:22px;font-weight:700;margin:8px 0 2px;letter-spacing:.02em}.dim{color:var(--dim)}
 ul.checks{list-style:none;margin:0;padding:0}ul.checks li{padding:3px 0}
 .ok::before{content:"✓ ";color:var(--ok)}.warn::before{content:"! ";color:var(--warn)}
 .fail::before{content:"✗ ";color:var(--fail)}
-.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font:13px var(--mono);font-variant-numeric:tabular-nums}
 th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
 th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:500}
 .bad{color:var(--fail)}.meh{color:var(--warn)}
-.banner{margin:8px 0;padding:8px 10px;border-radius:6px;background:#3a1d1b;color:#ffd7d4}
+.banner{margin:8px 0;padding:8px 10px;border-radius:4px;background:#3a1d1b;color:#ffd7d4}
 .blockers{margin:6px 0 0;padding-left:18px;color:var(--warn)}
 .full{grid-column:1/-1}
-#events{max-height:180px;overflow:auto;font:12px ui-monospace,Menlo,monospace}
+#events{max-height:180px;overflow:auto;font:12px var(--mono);color:#a9b7c4}
+#est{font-variant-numeric:tabular-nums}
+/* ---- the live view ---- */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:0;overflow:hidden}
+@media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.viewport{position:relative;min-height:460px;height:52vh;background:radial-gradient(ellipse at 50% 85%,#142331 0,#0b1118 70%)}
+.hud{position:absolute;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);pointer-events:none}
+.hud.tl{top:12px;left:14px}.hud.bl{bottom:12px;left:14px}.hud.tr{top:12px;right:14px;text-align:right}.hud.br{bottom:12px;right:14px}
+.hud .chip{display:inline-flex;align-items:center;gap:6px;margin-right:14px}
+.sw{width:12px;height:12px;border-radius:2px;display:inline-block}
+.sw.real{background:#8e9aa6}.sw.ghost{border:1px solid var(--acc);background:rgba(90,180,229,.2)}
+.foot{width:10px;height:10px;border-radius:50%;background:#3a4652;display:inline-block}.foot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.corner{position:absolute;width:18px;height:18px;border-color:rgba(90,180,229,.45);border-style:solid;pointer-events:none}
+.corner.a{top:6px;left:6px;border-width:2px 0 0 2px}.corner.b{top:6px;right:6px;border-width:2px 2px 0 0}
+.corner.c{bottom:6px;left:6px;border-width:0 0 2px 2px}.corner.d{bottom:6px;right:6px;border-width:0 2px 2px 0}
+#v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:12px var(--mono);color:var(--dim);pointer-events:none;text-align:center;padding:20px}
+.side{padding:14px 14px 14px 0;display:flex;flex-direction:column;gap:10px}
+@media (max-width:900px){.side{padding:0 14px 14px}}
+#horizon{width:100%;aspect-ratio:1;max-width:260px;align-self:center}
+.att{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.att div{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.att small{display:block;font:10px var(--mono);letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+.att b{font:600 20px var(--mono);font-variant-numeric:tabular-nums}
+#attsrc{font:11px var(--mono);color:var(--dim)}
 </style></head><body>
 <header>
-  <h1>ZEUS</h1>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14L16 30 4 23V9z" fill="none" stroke="#5ab4e5" stroke-width="2"/>
+    <circle cx="16" cy="16" r="3.2" fill="#5ab4e5"/><path d="M16 16 16 6M16 16 24.5 21M16 16 7.5 21" stroke="#5ab4e5" stroke-width="1.6"/></svg>
+    <div><h1>NEXUS <span>CONTROL</span></h1><div class="sub">Zeus · 8-DOF biped · operator</div></div>
+  </div>
   <span id="safety" class="pill">—</span><span id="soft" class="pill" hidden></span>
-  <span id="link" class="dim">connecting…</span>
-  <span id="deadman" class="dim"></span>
+  <div class="telemetry">
+    <span><i class="live-dot off" id="livedot"></i><span id="link" class="dim">connecting…</span></span>
+    <span>LOOP<b id="loopus">—</b></span>
+    <span>BOARD T+<b id="uptime">—</b></span>
+    <span>RUN T+<b id="runclock">—</b></span>
+    <span id="deadman" class="dim"></span>
+  </div>
 </header>
 <main>
 <section class="full">
@@ -587,6 +728,27 @@ th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:50
   <div class="dim" id="modeinfo"></div>
   <ul class="blockers" id="blockers"></ul>
   <div class="banner" id="banner" hidden></div>
+</section>
+<section class="full stage">
+  <div class="viewport" id="v3">
+    <div id="v3msg">starting the 3D view…</div>
+    <i class="corner a"></i><i class="corner b"></i><i class="corner c"></i><i class="corner d"></i>
+    <div class="hud tl">Live digital twin</div>
+    <div class="hud tr" id="v3mode"></div>
+    <div class="hud bl"><span class="chip"><i class="sw real"></i>measured</span><span class="chip"><i class="sw ghost"></i>commanded</span></div>
+    <div class="hud br"><span class="chip"><i class="foot" id="footL"></i>L foot</span><span class="chip"><i class="foot" id="footR"></i>R foot</span></div>
+  </div>
+  <div class="side">
+    <h2>Attitude</h2>
+    <canvas id="horizon"></canvas>
+    <div class="att">
+      <div><small>pitch</small><b id="attp">—</b></div>
+      <div><small>roll</small><b id="attr">—</b></div>
+      <div><small>height</small><b id="atth">—</b></div>
+      <div><small>fwd speed</small><b id="attv">—</b></div>
+    </div>
+    <div id="attsrc"></div>
+  </div>
 </section>
 <section><h2>Pre-flight</h2><ul class="checks" id="checks"></ul></section>
 <section><h2>Estimator &amp; feet</h2><div id="est"></div></section>
@@ -648,7 +810,7 @@ blocked:"Cannot arm yet", arming:"Arming the drives",
   gait_holding:"Hard-coded gait — HOLDING, press GAIT WALK",
   gait_walking:"HARD-CODED GAIT — WALKING (no policy)"};
 
-function render(){
+let render = function(){
   if (!S) return;
   const L = S.link || {};
   $("link").textContent = L.connected ? `link ${f(L.rate_hz,0)} Hz` : "NO LINK TO THE BOARD";
@@ -718,6 +880,24 @@ function render(){
     <div class="dim">recording: ${esc(R.recording||"—")}</div>` : "no run yet";
   $("events").innerHTML = (S.events||[]).map(e => `<div>${esc(e[0])}  ${esc(e[1])}</div>`).join("");
 }
+;
+
+const hms = s => { if (s === null || s === undefined) return "—"; s = Math.max(0, Math.floor(s));
+  return [Math.floor(s/3600), Math.floor(s/60)%60, s%60].map(v => String(v).padStart(2,"0")).join(":"); };
+const _render0 = render;
+render = function(){
+  _render0();
+  const L = (S && S.link) || {}, B = (S && S.board) || {};
+  $("livedot").className = "live-dot" + (L.connected ? "" : " off");
+  $("loopus").textContent = L.connected && B.loop_us_max !== undefined ? B.loop_us_max + " µs" : "—";
+  $("uptime").textContent = L.connected ? hms(L.board_uptime_s) : "—";
+  $("runclock").textContent = S && S.run ? hms(S.run.duration_s) : "—";
+  const C = S && S.commander;
+  $("v3mode").textContent = C ? (MODES[C.mode] || C.mode) : "";
+  const E = (S && S.estimator) || {};
+  $("atth").textContent = E.height !== null && E.height !== undefined ? f(E.height, 2) + " m" : "—";
+  $("attv").textContent = E.vel && E.vel[1] !== null && E.vel[1] !== undefined ? f(E.vel[1], 2) + " m/s" : "—";
+};
 
 function connect(){
   const es = new EventSource("/events?key=" + encodeURIComponent(key));
@@ -725,6 +905,33 @@ function connect(){
   es.onerror = () => { $("link").textContent = "GUI connection lost - retrying"; $("link").className = "bad"; };
 }
 connect();
+</script>
+<script type="module">
+// The live view. Separate from the controls on purpose: if WebGL or the model
+// fails, this says so in the view's box and every button still works.
+const key = new URLSearchParams(location.search).get("key") || "";
+const msg = t => { document.getElementById("v3msg").textContent = t; };
+const SRC = {levelled: "estimator, auto-levelled (what the 3° walk check uses)",
+  estimator: "estimator", imu: "IMU only - the estimator is idle", none: "no tilt from the board"};
+try {
+  const m = await import("/static/nexus3d.js?key=" + encodeURIComponent(key));
+  const view = await new m.RobotView(document.getElementById("v3"), {onStatus: msg}).init(key);
+  const hz = document.getElementById("horizon");
+  const sg = v => (v >= 0 ? "+" : "") + v.toFixed(1) + "°";
+  m.poseStream(key, P => {
+    view.push(P);
+    const live = P.src !== "none";
+    m.drawHorizon(hz, P.tilt[0], P.tilt[1], 3, live);
+    document.getElementById("attp").textContent = live ? sg(P.tilt[0]) : "—";
+    document.getElementById("attr").textContent = live ? sg(P.tilt[1]) : "—";
+    document.getElementById("attsrc").textContent = "tilt from: " + (SRC[P.src] || P.src);
+    document.getElementById("footL").className = "foot" + (P.c[0] ? " on" : "");
+    document.getElementById("footR").className = "foot" + (P.c[1] ? " on" : "");
+  });
+  m.drawHorizon(hz, 0, 0, 3, false);
+} catch (e) {
+  msg("3D view unavailable: " + e.message + " - the controls are unaffected");
+}
 </script></body></html>
 """
 
