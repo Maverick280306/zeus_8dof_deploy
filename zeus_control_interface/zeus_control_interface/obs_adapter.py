@@ -94,6 +94,9 @@ class ObsAdapter:
         self.sign = np.array([C.BOARD_MAP[n][1] for n in C.SIM_JOINTS])
         self.R_bi = np.asarray(C.R_BASE_FROM_IMU, dtype=float)
         self.imu_in_base = np.asarray(C.IMU_IN_BASE, dtype=float)
+        # Auto-level (Leveler, below): base-frame correction set in the hold. NOT cleared by
+        # reset() - arm() calls that at release, and the correction must carry into the walk.
+        self.R_level = np.eye(3)
         self.reset()
 
     def reset(self):
@@ -106,7 +109,7 @@ class ObsAdapter:
         """World <- base rotation, with the arming yaw removed (once arm() has been called)."""
         q = np.asarray(quat, dtype=float)
         R_wi = quat_to_mat(q / max(float(np.linalg.norm(q)), 1e-9))
-        R_wb = R_wi @ self.R_bi.T
+        R_wb = R_wi @ self.R_bi.T @ self.R_level
         if self.yaw0 is not None:
             R_wb = rot_z(-self.yaw0) @ R_wb
         return R_wb
@@ -189,6 +192,130 @@ class ObsAdapter:
         """Residual the board adds to its reference so that it tracks q_target exactly (rad)."""
         ref = np.asarray(ref_angle_board, dtype=float)
         return self.joints_to_board(q_target_sim, len(ref)) - ref
+
+
+def legs_tilt(joint_pos, spring_angle):
+    """{side: (pitch, roll)} deg, the torso's tilt if that sole were flat on level ground - the
+    same as zeus_link.tilt.legs_tilt (repeated so this module imports without zeus_link). Pitch
+    positive nose down, roll positive about forward. Hip pitch, knee and ankle turn about parallel
+    axes, so pitch is minus their sum (springs included); with no ankle roll, roll is minus the
+    hip roll. Board joint order (left hp, hr, knee, ankle, right ...); springs L hip, L knee,
+    R hip, R knee - an invalid spring (NaN) counts as 0."""
+    j = np.asarray(joint_pos, dtype=np.float64).reshape(-1)
+    s = np.nan_to_num(np.asarray(spring_angle, dtype=np.float64).reshape(-1))
+    out = {}
+    for side, (hp, hr, kn, an), (shp, skn) in (("left", (0, 1, 2, 3), (0, 1)),
+                                               ("right", (4, 5, 6, 7), (2, 3))):
+        out[side] = (math.degrees(-(j[hp] + j[kn] + j[an] + s[shp] + s[skn])),
+                     math.degrees(-j[hr]))
+    return out
+
+
+def up_from_tilt(pitch_deg, roll_deg):
+    """World up in the base frame for a (pitch, roll) - the inverse of the accelerometer's tilt."""
+    p, r = math.radians(pitch_deg), math.radians(roll_deg)
+    return np.array([-math.sin(p), math.cos(p) * math.sin(r), math.cos(p) * math.cos(r)])
+
+
+def tilt_from_up(u):
+    u = np.asarray(u, dtype=float) / np.linalg.norm(u)
+    return (math.degrees(math.atan2(-u[0], math.hypot(u[1], u[2]))),
+            math.degrees(math.atan2(u[1], u[2])))
+
+
+def rotation_between(a, b):
+    """The smallest rotation R with R @ a = b (unit vectors) - no turn about either."""
+    a = np.asarray(a, dtype=float) / np.linalg.norm(a)
+    b = np.asarray(b, dtype=float) / np.linalg.norm(b)
+    v, c = np.cross(a, b), float(np.dot(a, b))
+    s = float(np.linalg.norm(v))
+    if s < 1e-12:
+        return np.eye(3)
+    k = v / s
+    K = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+    ang = math.atan2(s, c)
+    return np.eye(3) + math.sin(ang) * K + (1.0 - math.cos(ang)) * (K @ K)
+
+
+class Leveler:
+    """
+    AUTO-LEVEL in the hold (config.py, LEVEL_*). The reference for "level":
+
+      roll   the LEGS - minus the hip roll, both feet flat (no ankle roll). Left and right agree
+             within ~1 deg in nearly every recorded hold, while the IMU's roll wandered 12 deg.
+      pitch  the raw ACCELEROMETER - still, it is gravity. The legs cannot be used: left and
+             right disagree by 4-9 deg in most holds (the left knee's play, the ankle zeros),
+             and the estimator's pitch carries its learned accel bias.
+
+    update() each tick of the hold. A tick that cannot be used (a foot off its switch, a sway, the
+    hip rolls disagreeing) is skipped, not a restart; the correction is the last LEVEL_SAMPLES
+    good ticks, and once found it stands until clear() (STOP). R_fix is the base-frame rotation
+    for ObsAdapter.R_level: with it, base_rotation's world up in the base frame is
+    R_fix.T @ up_est = up_ref. A fixed base-frame turn is what a moved IMU mount is, so it holds
+    through the walk; for the estimator's bias it is right at release and drifts as the bias does.
+    """
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._est, self._ref = [], []
+        self.R_fix = np.eye(3)
+        self.valid = False
+        self.info = None
+        self._skip = "levelling"
+
+    def update(self, state):
+        """None while R_fix holds a correction; else why not (str)."""
+        why = self._sample(state)
+        if why is not None:
+            self._skip = why
+        if len(self._est) < C.LEVEL_SAMPLES:
+            return None if self.valid else ("auto-level: " + self._skip
+                                            + f" ({len(self._est)}/{C.LEVEL_SAMPLES} still ticks)")
+        u_est = np.mean(self._est, axis=0)
+        u_ref = np.mean(self._ref, axis=0)
+        u_est, u_ref = u_est / np.linalg.norm(u_est), u_ref / np.linalg.norm(u_ref)
+        ang = math.degrees(math.acos(float(np.clip(np.dot(u_est, u_ref), -1.0, 1.0))))
+        ep, er = tilt_from_up(u_est)
+        gp, gr = tilt_from_up(u_ref)
+        self.info = {"est_pitch": round(ep, 2), "est_roll": round(er, 2), "ref_pitch": round(gp, 2),
+                     "ref_roll": round(gr, 2), "correction_deg": round(ang, 2)}
+        if ang > C.LEVEL_MAX_DEG:
+            self.valid, self.R_fix = False, np.eye(3)
+            return (f"auto-level refused: the IMU is {ang:.1f} deg off the legs (estimator pitch "
+                    f"{ep:+.1f} roll {er:+.1f}, reference {gp:+.1f} {gr:+.1f}) - past "
+                    f"{C.LEVEL_MAX_DEG:.0f}: is the IMU loose?")
+        self.R_fix = rotation_between(u_ref, u_est)
+        self.valid = True
+        return None
+
+    def _sample(self, state):
+        c = _get(state, "contact")
+        if not (c.shape[0] >= 2 and (c[:2] > 0.5).all()):
+            return "waiting for both feet down"
+        w = _get(state, "gyro")
+        if not np.isfinite(w).all() or float(np.linalg.norm(w)) > C.LEVEL_STILL_RAD_S:
+            return "waiting for the robot to be still"
+        q = _get(state, "quat")
+        a = _get(state, "imu_accel")
+        if (not np.isfinite(q).all() or np.linalg.norm(q) < 0.5 or not np.isfinite(a).all()
+                or not 7.0 < float(np.linalg.norm(a)) < 12.5):
+            return "no orientation or gravity from the board"
+        legs = legs_tilt(_get(state, "joint_pos"), _get(state, "spring_angle"))
+        lr, rr = legs["left"][1], legs["right"][1]
+        if not (math.isfinite(lr) and math.isfinite(rr)):
+            return "a hip roll is not reading"
+        if abs(lr - rr) > C.LEVEL_LEGS_ROLL_AGREE_DEG:
+            return (f"the hip rolls disagree (left says roll {lr:+.1f}, right {rr:+.1f} deg) - a "
+                    "sole is not flat, or a hip roll zero is off")
+        R_wi = quat_to_mat(q / np.linalg.norm(q))
+        R_bi = np.asarray(C.R_BASE_FROM_IMU, dtype=float)
+        acc_pitch, _ = tilt_from_up(R_bi @ a)
+        self._est.append(R_bi @ R_wi.T @ np.array([0.0, 0.0, 1.0]))
+        self._ref.append(up_from_tilt(acc_pitch, (lr + rr) / 2.0))
+        del self._est[:-C.LEVEL_SAMPLES], self._ref[:-C.LEVEL_SAMPLES]
+        return None
 
 
 class Guards:

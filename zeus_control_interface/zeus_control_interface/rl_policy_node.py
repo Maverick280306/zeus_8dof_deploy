@@ -86,7 +86,7 @@ from std_srvs.srv import Trigger
 from zeus_msgs.msg import NexusCommand, NexusState
 
 from . import config as C
-from .obs_adapter import Guards, ObsAdapter
+from .obs_adapter import Guards, Leveler, ObsAdapter
 from .policy_runtime import Policy
 
 RATE_HZ = float(C.LOOP_HZ)
@@ -164,6 +164,7 @@ class RLPolicyNode(Node):
         # part in the stored gait.
         self.gait_only = False
         self.imu_tilt = ImuTilt()
+        self.leveler = Leveler()            # auto-level in the hold (config.py LEVEL_*)
         # 0 = NO tilt stop at all (the builder's call, 2026-12-05: "just run
         # it"): nothing about tilt or the IMU stops or refuses the stored gait.
         # -p gait_tilt_stop_deg:=20.0 puts the stop back.
@@ -230,6 +231,8 @@ class RLPolicyNode(Node):
         self.returning = False
         self.gait_only = False
         self.stop_reason = reason
+        self.leveler.clear()                # the next hold levels afresh
+        self.adapter.R_level = np.eye(3)
 
     # ---- operator ------------------------------------------------------------
 
@@ -391,6 +394,7 @@ class RLPolicyNode(Node):
             "gait_only": bool(self.gait_only),
             "gait_tilt_stop_deg": round(self.gait_tilt_stop_deg, 1),
             "imu_tilt_deg": (None if self.imu_tilt.deg is None else round(self.imu_tilt.deg, 2)),
+            "level": self.leveler.info,
             "residual_peak_deg": round(float(np.degrees(self.peak_rad)), 2),
             "fall": self.fall,
             "stop_reason": self.stop_reason,
@@ -552,7 +556,12 @@ class RLPolicyNode(Node):
             self.mode = "arming"
             return      # not armed yet: the board is bringing the drives up
 
+        # Auto-level against the legs before anything looks at the tilt (config.py LEVEL_*).
+        level_why = self.leveler.update(s)
+        self.adapter.R_level = self.leveler.R_fix if self.leveler.valid else np.eye(3)
         why = self.gate.arm_blockers(s, health_names) + self.gate.release_blockers(s)
+        if level_why:
+            why = [level_why] + why
         self.blockers = why
         if not self.release:
             self.mode = "holding" if why else "ready"
@@ -571,7 +580,8 @@ class RLPolicyNode(Node):
         self.engaged, self.tick = True, 0
         self.adapter.arm(s.quat)            # heading frame fixed here, action filter at rest
         self.q_target = self.gate.stand_board.copy()
-        self.get_logger().warn(f"released at phase {s.phase:.3f}: the clock starts, policy engaged")
+        self.get_logger().warn(f"released at phase {s.phase:.3f}: the clock starts, policy engaged; "
+                               f"auto-level {self.leveler.info}")
         cmd.hold = False
         self.run_policy(s, cmd)
 

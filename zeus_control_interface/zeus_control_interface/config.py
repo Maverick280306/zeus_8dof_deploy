@@ -123,6 +123,20 @@ ARM_ANKLE_TOL_DEG = 10.0                                      # ... ankles 10: t
 RELEASE_TILT_DEG = 3.0                                        # upright: training starts at 0
 STAND_REF_TOL_DEG = 1.0                                       # the board's standing pose is ours
 
+# ---- auto-level in the hold (2026-12-19) -------------------------------------------------------
+# The release kept refusing "leaning > 3 deg" with the torso visibly level. 47 holds since 12-14:
+# the legs read roll 0 +/- 0.8 deg every time, the raw IMU -7.6 .. +4 (7 deg apart within one
+# session), and the estimator worse still - it learns a sideways accel "bias" of up to 0.9 m/s^2,
+# 5 deg of fake roll. So in the hold, both feet down and still, ROLL comes from the legs (minus the
+# hip roll, soles flat) and PITCH from the raw accelerometer (the legs' pitch is no reference:
+# left and right disagree by 4-9 deg in most holds - Leveler's docstring). The estimator's orientation is turned by the small fixed rotation that makes its gravity agree,
+# for the release check, the policy's projected gravity and the fall check; frozen at release,
+# cleared at STOP. Past LEVEL_MAX_DEG it refuses instead: the IMU has come loose.
+LEVEL_MAX_DEG = 15.0                                          # IMU vs legs: more is a loose IMU
+LEVEL_LEGS_ROLL_AGREE_DEG = 2.0                               # L vs R hip roll: more, a sole is not flat
+LEVEL_STILL_RAD_S = 0.15                                      # gyro norm: still enough to trust gravity
+LEVEL_SAMPLES = 125                                           # 0.5 s at the node's 250 Hz
+
 # ---- the board's policy mode (stm32_zeuss robot_config.c / safety.h), for checks -----------------
 # Its standing pose, board convention, rad - must be this policy's stand_qpos through BOARD_MAP.
 BOARD_STAND_RAD = np.array([-0.2, 0.0, 0.4, -0.2, -0.2, 0.0, 0.4, -0.2])

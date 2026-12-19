@@ -31,7 +31,8 @@ def state(**kw):
     s = dict(stream_flags=OA.STREAM_GAIT_LIVE | OA.STREAM_HOLD | OA.STREAM_POLICY, fused_valid=2,
              fk_valid=3, health=0, quat=[1.0, 0.0, 0.0, 0.0], gyro=[0.0, 0.0, 0.0],
              vel_hdg=[0.0, 0.0, 0.0], joint_pos=STAND_BOARD.copy(), joint_vel=np.zeros(8),
-             contact=[1.0, 1.0], foot_z=[0.0, 0.0], pelvis_z=0.77, phase=0.0,
+             contact=[1.0, 1.0], foot_z=[0.0, 0.0], pelvis_z=0.77, phase=0.0, spring_angle=np.zeros(4),
+             imu_accel=[0.0, 0.0, 9.81],
              ref_angle=STAND_BOARD.copy())
     s.update(kw)
     return SimpleNamespace(**s)
@@ -243,3 +244,129 @@ def test_a_fall_is_caught_by_tilt_height_or_the_board_leaving_policy_mode(ad):
     assert "tilt" in g.fallen(state(quat=quat_about([0, 1, 0], 21)))
     assert "hip height" in g.fallen(state(pelvis_z=0.40))
     assert "policy mode" in g.fallen(state(stream_flags=OA.STREAM_GAIT_LIVE))
+
+
+# ---- auto-level in the hold (2026-12-19) ---------------------------------------------------------
+# The release refused "leaning > 3 deg" for weeks with the torso level: the legs read roll 0 in
+# every hold, the IMU -7.6 .. +4. Reference: roll from the legs, pitch from the raw accelerometer. A failure here is either that again (a level robot refused) or
+# the opposite and worse - a robot really leaning, made to look level, and released.
+
+def level(ad, s, n=None):
+    lv = OA.Leveler()
+    why = None
+    for _ in range(n or C.LEVEL_SAMPLES):
+        why = lv.update(s)
+    ad.R_level = lv.R_fix if lv.valid else np.eye(3)
+    return lv, why
+
+
+def test_a_level_robot_whose_imu_reads_12_7_deg_of_roll_is_levelled(ad):
+    # 12-19: the IMU said roll -12.7, both legs 0. Verdict: corrected to 0, release allowed.
+    s = state(quat=quat_about([1, 0, 0], -12.7))
+    assert ad.tilt_deg(s.quat) == pytest.approx(12.7, abs=0.01)     # refused before
+    lv, why = level(ad, s)
+    assert why is None and lv.valid
+    assert lv.info["est_roll"] == pytest.approx(-12.7, abs=0.01)
+    assert ad.tilt_deg(s.quat) == pytest.approx(0.0, abs=1e-6)
+    g = ad.base_rotation(s.quat).T @ np.array([0.0, 0.0, -1.0])
+    assert g == pytest.approx([0.0, 0.0, -1.0], abs=1e-9)          # the policy's gravity, level
+    assert Guards(ad).release_blockers(s) == []
+
+
+def test_a_robot_really_leaning_is_still_refused(ad):
+    # Gravity says 5 deg nose down and the estimator agrees. Verdict: no correction, and the 3 deg
+    # release check still refuses - levelling must not hide a real lean.
+    s = state(quat=quat_about([0, 1, 0], 5.0), imu_accel=9.81 * OA.up_from_tilt(5.0, 0.0))
+    lv, why = level(ad, s)
+    assert why is None and lv.info["correction_deg"] == pytest.approx(0.0, abs=0.01)
+    assert lv.info["ref_pitch"] == pytest.approx(5.0, abs=0.01)
+    assert ad.tilt_deg(s.quat) == pytest.approx(5.0, abs=0.01)
+    assert any("leaning" in w for w in Guards(ad).release_blockers(s))
+
+
+def test_the_legs_say_which_way_the_torso_rolls(ad):
+    # Board hip roll + = foot to the LEFT. Both feet flat with both hip rolls at +4 deg: the torso
+    # is rolled -4 about forward (left side down). An IMU agreeing needs no correction - so a wrong
+    # sign here would double a real roll instead of cancelling a false one.
+    j = STAND_BOARD.copy()
+    j[[1, 5]] = 4.0 * DEG
+    s = state(quat=quat_about([1, 0, 0], -4.0), joint_pos=j)
+    lv, why = level(ad, s)
+    assert why is None
+    assert lv.info["ref_roll"] == pytest.approx(-4.0, abs=0.01)
+    assert lv.info["correction_deg"] == pytest.approx(0.0, abs=0.01)
+
+
+def test_levelling_adds_no_turn_about_vertical(ad):
+    # Facing 30 deg off, IMU 6 deg rolled, legs level. Verdict: still facing 30 deg after - the
+    # policy's heading frame is taken from this rotation at release.
+    a, b = quat_about([0, 0, 1], 30.0), quat_about([1, 0, 0], -6.0)    # yaw, then roll in the body
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    s = state(quat=[w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                    w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+    level(ad, s)
+    R = ad.base_rotation(s.quat)
+    assert ad.tilt_deg(s.quat) == pytest.approx(0.0, abs=1e-6)
+    assert math.degrees(OA.yaw_of(R)) == pytest.approx(30.0, abs=0.01)
+
+
+def test_hip_rolls_that_disagree_are_not_a_reference(ad):
+    # Left says roll 0, right -4: one sole is not flat. Verdict: no correction, and it says so.
+    j = STAND_BOARD.copy()
+    j[5] += 4.0 * DEG
+    s = state(quat=quat_about([1, 0, 0], -6.0), joint_pos=j)
+    lv, why = level(ad, s)
+    assert not lv.valid and "hip rolls disagree" in why
+    assert np.array_equal(ad.R_level, np.eye(3))
+
+
+def test_an_imu_twenty_degrees_off_the_legs_is_a_loose_imu_not_a_correction(ad):
+    s = state(quat=quat_about([1, 0, 0], -20.0))
+    lv, why = level(ad, s)
+    assert not lv.valid and "IMU loose" in why.replace("the IMU loose", "IMU loose")
+    assert np.array_equal(lv.R_fix, np.eye(3))
+
+
+def test_it_levels_only_when_still_and_on_both_feet(ad):
+    lv, why = level(ad, state(quat=quat_about([1, 0, 0], -6.0), gyro=[0.3, 0.0, 0.0]))
+    assert not lv.valid and "still" in why
+    lv, why = level(ad, state(quat=quat_about([1, 0, 0], -6.0), contact=[1.0, 0.0]))
+    assert not lv.valid and "both feet" in why
+    lv = OA.Leveler()                                   # half a window: not yet
+    for _ in range(C.LEVEL_SAMPLES // 2):
+        why = lv.update(state(quat=quat_about([1, 0, 0], -6.0)))
+    assert not lv.valid and "levelling" in why
+
+
+def test_the_correction_survives_arming(ad):
+    # arm() resets the adapter at release; the correction must carry into the walk.
+    s = state(quat=quat_about([1, 0, 0], -8.0))
+    level(ad, s)
+    ad.arm(s.quat)
+    assert ad.tilt_deg(s.quat) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_legs_formula_is_zeus_link_s():
+    tilt = pytest.importorskip("zeus_link.tilt")
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        j, sp = rng.normal(0, 0.3, 8), rng.normal(0, 0.05, 4)
+        a, b = OA.legs_tilt(j, sp), tilt.legs_tilt(j, sp)
+        for side in ("left", "right"):
+            assert a[side] == pytest.approx(b[side], abs=1e-9)
+
+
+def test_a_sway_or_a_switch_flicker_does_not_restart_it(ad):
+    # The replay of 47 holds: restarting on every bad tick, almost none ever levelled. Verdict: a
+    # bad tick is skipped, and a correction once found stands through later bad ticks.
+    lv = OA.Leveler()
+    good = state(quat=quat_about([1, 0, 0], -8.0))
+    bad = state(quat=quat_about([1, 0, 0], -8.0), gyro=[0.5, 0.0, 0.0])
+    for k in range(2 * C.LEVEL_SAMPLES):
+        lv.update(bad if k % 3 == 0 else good)
+    assert lv.valid
+    for _ in range(50):
+        assert lv.update(bad) is None
+    ad.R_level = lv.R_fix
+    assert ad.tilt_deg(good.quat) == pytest.approx(0.0, abs=1e-6)
